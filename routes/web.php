@@ -2,4 +2,9 @@
 
 declare(strict_types=1);
 
-// Dashboard routes are established in a later implementation batch.
+use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Support\Facades\Route;
+use WebhookShield\Presentation\Http\Controllers\WebhookIngestionController;
+
+Route::post('/webhook-shield/ingest/{source}', WebhookIngestionController::class)
+    ->withoutMiddleware(ValidateCsrfToken::class);

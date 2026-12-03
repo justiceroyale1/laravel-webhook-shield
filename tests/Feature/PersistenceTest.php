@@ -13,7 +13,9 @@ use WebhookShield\Domain\Entities\DeliveryAttempt;
 use WebhookShield\Domain\Entities\WebhookEvent;
 use WebhookShield\Domain\ValueObjects\IdempotencyKey;
 use WebhookShield\Domain\ValueObjects\Payload;
+use WebhookShield\Domain\ValueObjects\WebhookHeader;
 use WebhookShield\Domain\ValueObjects\WebhookHeaders;
+use WebhookShield\Domain\ValueObjects\WebhookSource;
 
 beforeEach(function () {
     // @phpstan-ignore method.notFound
@@ -42,7 +44,7 @@ it('persists events and enforces source and idempotency uniqueness', function ()
 
     $event = WebhookEvent::pending(
         id: (string) Str::uuid(),
-        source: 'stripe',
+        source: WebhookSource::Stripe->value,
         eventType: 'invoice.paid',
         idempotencyKey: IdempotencyKey::fromString('evt-unique'),
         payload: Payload::fromRaw('{"id":"evt-unique"}'),
@@ -52,11 +54,11 @@ it('persists events and enforces source and idempotency uniqueness', function ()
     $repository->save($event);
 
     expect($repository->find($event->id)?->payload->raw())->toBe('{"id":"evt-unique"}')
-        ->and($repository->findBySourceAndIdempotencyKey('stripe', 'evt-unique')?->id)->toBe($event->id);
+        ->and($repository->findBySourceAndIdempotencyKey(WebhookSource::Stripe->value, 'evt-unique')?->id)->toBe($event->id);
 
     $duplicate = WebhookEvent::pending(
         id: (string) Str::uuid(),
-        source: 'stripe',
+        source: WebhookSource::Stripe->value,
         eventType: 'invoice.paid',
         idempotencyKey: IdempotencyKey::fromString('evt-unique'),
         payload: Payload::fromRaw('{}'),
@@ -74,7 +76,7 @@ it('replays an event while preserving its attempt history', function () {
 
     $event = WebhookEvent::pending(
         id: (string) Str::uuid(),
-        source: 'stripe',
+        source: WebhookSource::Stripe->value,
         eventType: 'payment.failed',
         idempotencyKey: IdempotencyKey::fromString('payment-1'),
         payload: Payload::fromRaw('{"id":"payment-1"}'),
@@ -114,11 +116,11 @@ it('preserves delivery attempts and supports event queries', function () {
 
     $event = WebhookEvent::pending(
         id: (string) Str::uuid(),
-        source: 'github',
+        source: WebhookSource::GitHub->value,
         eventType: 'push',
         idempotencyKey: IdempotencyKey::fromString('push-1'),
         payload: Payload::fromRaw('{"ref":"main"}'),
-        headers: WebhookHeaders::fromArray(['X-GitHub-Event' => 'push']),
+        headers: WebhookHeaders::fromArray([WebhookHeader::GitHubEvent->value => 'push']),
     );
     $events->save($event);
 

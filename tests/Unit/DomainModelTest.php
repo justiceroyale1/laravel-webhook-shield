@@ -8,11 +8,12 @@ use WebhookShield\Domain\Exceptions\InvalidEventStatusTransition;
 use WebhookShield\Domain\ValueObjects\IdempotencyKey;
 use WebhookShield\Domain\ValueObjects\Payload;
 use WebhookShield\Domain\ValueObjects\WebhookHeaders;
+use WebhookShield\Domain\ValueObjects\WebhookSource;
 
 it('validates webhook event lifecycle transitions', function () {
     $event = WebhookEvent::pending(
         id: 'event-1',
-        source: 'stripe',
+        source: WebhookSource::Stripe->value,
         eventType: 'invoice.paid',
         idempotencyKey: IdempotencyKey::fromString('evt-1'),
         payload: Payload::fromRaw('{"id":"evt-1"}'),
@@ -36,7 +37,7 @@ it('validates webhook event lifecycle transitions', function () {
 it('rejects invalid lifecycle transitions', function () {
     $event = WebhookEvent::pending(
         id: 'event-2',
-        source: 'github',
+        source: WebhookSource::GitHub->value,
         eventType: 'push',
         idempotencyKey: IdempotencyKey::fromString('push-1'),
         payload: Payload::fromRaw('{}'),

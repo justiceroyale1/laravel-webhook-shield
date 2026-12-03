@@ -822,7 +822,7 @@ Use a source-specific limiter key, for example:
 webhook-shield:{source}
 ```
 
-Rate limiting must smooth processing traffic without rejecting already accepted and persisted events.
+Rate limiting must smooth processing traffic without rejecting already accepted and persisted events. The ingestion endpoint must remain capable of durably accepting valid requests during traffic spikes; `rate_limit` is not an HTTP ingestion admission limit.
 
 ## 9.4 Retry Strategy
 

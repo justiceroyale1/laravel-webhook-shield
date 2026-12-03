@@ -5,15 +5,21 @@ declare(strict_types=1);
 namespace WebhookShield;
 
 use Illuminate\Support\ServiceProvider;
+use WebhookShield\Application\Contracts\AtomicIngestionLockContract;
 use WebhookShield\Application\Contracts\DeliveryAttemptRepositoryContract;
+use WebhookShield\Application\Contracts\DurableWebhookDispatcherContract;
 use WebhookShield\Application\Contracts\EventQueryContract;
+use WebhookShield\Application\Contracts\IdempotencyKeyExtractorContract;
 use WebhookShield\Application\Contracts\ReplayOperationContract;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
+use WebhookShield\Infrastructure\Cache\AtomicIngestionLock;
 use WebhookShield\Infrastructure\Database\Repositories\DomainMapper;
 use WebhookShield\Infrastructure\Database\Repositories\EloquentDeliveryAttemptRepository;
 use WebhookShield\Infrastructure\Database\Repositories\EloquentEventQuery;
 use WebhookShield\Infrastructure\Database\Repositories\EloquentReplayOperation;
 use WebhookShield\Infrastructure\Database\Repositories\EloquentWebhookRepository;
+use WebhookShield\Infrastructure\Idempotency\SourceIdempotencyKeyExtractor;
+use WebhookShield\Infrastructure\Queue\DurableWebhookDispatcher;
 
 class WebhookShieldServiceProvider extends ServiceProvider
 {
@@ -26,6 +32,13 @@ class WebhookShieldServiceProvider extends ServiceProvider
         $this->app->bind(DeliveryAttemptRepositoryContract::class, EloquentDeliveryAttemptRepository::class);
         $this->app->bind(EventQueryContract::class, EloquentEventQuery::class);
         $this->app->bind(ReplayOperationContract::class, EloquentReplayOperation::class);
+        $this->app->bind(IdempotencyKeyExtractorContract::class, SourceIdempotencyKeyExtractor::class);
+        $this->app->bind(AtomicIngestionLockContract::class, function (): AtomicIngestionLock {
+            $ttl = (int) config('webhook-shield.lock_ttl_seconds', 10);
+
+            return new AtomicIngestionLock(max(1, $ttl));
+        });
+        $this->app->bind(DurableWebhookDispatcherContract::class, DurableWebhookDispatcher::class);
     }
 
     public function boot(): void
@@ -35,5 +48,6 @@ class WebhookShieldServiceProvider extends ServiceProvider
         ], 'webhook-shield-config');
 
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
+        $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
     }
 }
