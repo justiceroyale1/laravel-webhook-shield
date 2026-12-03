@@ -1,0 +1,47 @@
+{
+    "name": "justiceroyale1/laravel-webhook-shield",
+    "description": "Self-hosted webhook ingestion, buffering, retries and delivery monitoring for Laravel.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4 || ^8.5",
+        "illuminate/contracts": "^12.0",
+        "illuminate/support": "^12.0"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.24",
+        "orchestra/testbench": "^10.0",
+        "pestphp/pest": "^4.0",
+        "pestphp/pest-plugin-laravel": "^4.0",
+        "phpstan/phpstan": "^2.1"
+    },
+    "autoload": {
+        "psr-4": {
+            "WebhookShield\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "WebhookShield\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "WebhookShield\\WebhookShieldServiceProvider"
+            ]
+        }
+    },
+    "scripts": {
+        "test": "pest",
+        "analyse": "phpstan analyse",
+        "format": "pint"
+    },
+    "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

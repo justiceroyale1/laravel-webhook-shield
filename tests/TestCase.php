@@ -1,0 +1,27 @@
+<?php
+
+declare(strict_types=1);
+
+namespace WebhookShield\Tests;
+
+use Orchestra\Testbench\TestCase as Orchestra;
+use WebhookShield\WebhookShieldServiceProvider;
+
+abstract class TestCase extends Orchestra
+{
+    protected function getPackageProviders($app): array
+    {
+        return [WebhookShieldServiceProvider::class];
+    }
+
+    protected function defineEnvironment($app): void
+    {
+        $app['config']->set('database.default', 'sqlite');
+        $app['config']->set('database.connections.sqlite', [
+            'driver' => 'sqlite',
+            'database' => ':memory:',
+            'prefix' => '',
+            'foreign_key_constraints' => true,
+        ]);
+    }
+}
