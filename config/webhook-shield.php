@@ -7,6 +7,11 @@ return [
 
     'sources' => [],
 
+    'table_names' => [
+        'events' => 'webhook_shield_events',
+        'attempts' => 'webhook_shield_attempts',
+    ],
+
     'queue' => [
         'connection' => env('WEBHOOK_SHIELD_QUEUE_CONNECTION'),
         'queue' => env('WEBHOOK_SHIELD_QUEUE', 'webhooks'),

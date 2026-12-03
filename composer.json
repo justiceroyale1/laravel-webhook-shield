@@ -35,7 +35,12 @@
     "scripts": {
         "test": "pest",
         "analyse": "phpstan analyse",
-        "format": "pint"
+        "format": "pint",
+        "check": [
+            "@test",
+            "@analyse",
+            "@format"
+        ]
     },
     "config": {
         "allow-plugins": {

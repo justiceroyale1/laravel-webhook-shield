@@ -1932,27 +1932,7 @@ The project is considered complete when:
 
 Act as a senior Laravel package architect and engineer.
 
-Implement the project according to this specification.
-
-Follow these rules:
-
-1. Treat the repository root as the Composer package root.
-2. Do not create a nested `webhook-shield/` package directory.
-3. Do not create or maintain a separate distribution repository.
-4. Do not introduce subtree-splitting workflows.
-5. Use Orchestra Testbench instead of a full Laravel host application for package testing.
-6. Keep the package compatible with the explicitly supported Laravel and PHP versions.
-7. Use strict TDD: Red → Green → Refactor.
-8. Write tests before implementation.
-9. Enforce the Domain, Application, Infrastructure, and Presentation boundaries.
-10. Use Laravel conventions where appropriate.
-11. Keep compiled frontend assets in the repository's root `dist/` directory.
-12. Ensure the dashboard does not depend on the consuming application's Vite build.
-13. Do not claim tests or checks pass unless they have actually been executed.
-14. Do not introduce unnecessary dependencies.
-15. Do not silently change the public API or configuration contract.
-16. Document architectural decisions and important trade-offs.
-17. Stop after each implementation batch and wait for human review.
+Implement the project according to the complete specification in [`.specs/specs.md`](.specs/specs.md) and follow the repository rules in [`.specs/rules.md`](.specs/rules.md). The root [`AGENTS.md`](AGENTS.md) identifies these files for coding agents.
 
 At the end of each batch, provide:
 
