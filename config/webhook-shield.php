@@ -57,7 +57,7 @@ return [
     // Queue connection and queue name for processing jobs.
     'queue' => [
         'connection' => env('WEBHOOK_SHIELD_QUEUE_CONNECTION'),
-        'queue' => env('WEBHOOK_SHIELD_QUEUE', 'webhooks'),
+        'queue' => env('WEBHOOK_SHIELD_QUEUE'),
     ],
 
     // Retry delays, in seconds, keyed by retry sequence.
