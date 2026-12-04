@@ -61,7 +61,6 @@ class WebhookShieldServiceProvider extends ServiceProvider
             __DIR__.'/../dist' => public_path('vendor/webhook-shield'),
         ], 'webhook-shield-assets');
 
-
         $this->publishesMigrations([
             __DIR__.'/../database/migrations' => database_path('migrations'),
         ], 'webhook-shield-migrations');
