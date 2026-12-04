@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use WebhookShield\Presentation\Http\Controllers\WebhookDashboardController;
 use WebhookShield\Presentation\Http\Controllers\WebhookIngestionController;
+use WebhookShield\Presentation\Http\Middleware\HandleWebhookShieldInertia;
 
 Route::post('/webhook-shield/ingest/{source}', WebhookIngestionController::class)
     ->withoutMiddleware(ValidateCsrfToken::class);
@@ -20,7 +21,7 @@ Route::middleware((array) config('webhook-shield.dashboard.middleware', ['web', 
             return;
         }
 
-        Route::middleware('can:viewWebhookShield')->group(function () use ($path): void {
+        Route::middleware(['can:viewWebhookShield', HandleWebhookShieldInertia::class])->group(function () use ($path): void {
             Route::get('/'.$path, [WebhookDashboardController::class, 'overview']);
             Route::get('/'.$path.'/events', [WebhookDashboardController::class, 'events']);
             Route::get('/'.$path.'/events/{event}', [WebhookDashboardController::class, 'event']);
@@ -29,14 +30,14 @@ Route::middleware((array) config('webhook-shield.dashboard.middleware', ['web', 
             Route::delete('/'.$path.'/events', [WebhookDashboardController::class, 'purge']);
         });
 
-        Route::get('/'.$path.'/assets/{file}', function (string $file): BinaryFileResponse|Response {
-            $safeFile = basename(str_replace('\\', '/', $file));
-            $asset = dirname(__DIR__).'/dist/assets/'.$safeFile;
+        // Route::get('/'.$path.'/assets/{file}', function (string $file): BinaryFileResponse|Response {
+        //     $safeFile = basename(str_replace('\\', '/', $file));
+        //     $asset = dirname(__DIR__).'/dist/assets/'.$safeFile;
 
-            if (! is_file($asset)) {
-                abort(404);
-            }
+        //     if (! is_file($asset)) {
+        //         abort(404);
+        //     }
 
-            return response()->file($asset);
-        })->where('file', '.*');
+        //     return response()->file($asset);
+        // })->where('file', '.*');
     });

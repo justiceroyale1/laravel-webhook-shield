@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace WebhookShield;
 
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use WebhookShield\Application\Contracts\AtomicIngestionLockContract;
 use WebhookShield\Application\Contracts\DashboardQueryContract;
@@ -56,7 +57,15 @@ class WebhookShieldServiceProvider extends ServiceProvider
             __DIR__.'/../config/webhook-shield.php' => config_path('webhook-shield.php'),
         ], 'webhook-shield-config');
 
-        $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
+        $this->publishes([
+            __DIR__.'/../dist' => public_path('vendor/webhook-shield'),
+        ], 'webhook-shield-assets');
+
+
+        $this->publishesMigrations([
+            __DIR__.'/../database/migrations' => database_path('migrations'),
+        ], 'webhook-shield-migrations');
+
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'webhook-shield');
         $this->callAfterResolving('view', function ($view): void {
@@ -65,6 +74,12 @@ class WebhookShieldServiceProvider extends ServiceProvider
 
         if ($this->app->runningInConsole()) {
             $this->commands([ReplayCommand::class, PruneCommand::class, StatsCommand::class]);
+        }
+
+        if (! Gate::has('viewWebhookShield')) {
+            Gate::define('viewWebhookShield', function ($user = null) {
+                return app()->environment('local');
+            });
         }
     }
 }

@@ -1,8 +1,6 @@
 <?php
 
 declare(strict_types=1);
-use WebhookShield\Domain\ValueObjects\WebhookHeader;
-use WebhookShield\Domain\ValueObjects\WebhookSource;
 use WebhookShield\Infrastructure\Idempotency\SourceIdempotencyKeyExtractor;
 use WebhookShield\Infrastructure\Verifiers\GitHubSignatureVerifier;
 use WebhookShield\Infrastructure\Verifiers\ShopifySignatureVerifier;
@@ -14,38 +12,35 @@ return [
 
     // Per-provider ingestion, processing, and handler settings.
     'sources' => [
-        WebhookSource::Stripe->value => [
+        'stripe' => [
             'enabled' => true,
             'verifier' => StripeSignatureVerifier::class,
             'secret' => env('STRIPE_WEBHOOK_SECRET'),
             'idempotency_extractor' => SourceIdempotencyKeyExtractor::class,
-            'headers' => [WebhookHeader::StripeSignature->value, WebhookHeader::StripeEventType->value],
+            'headers' => ['Stripe-Signature', 'X-Stripe-Event-Type'],
             'event_type_payload_field' => 'type',
-            // Processing/handler throttle only. Accepted events remain buffered and are never rejected by this limit.
             'rate_limit' => '120/minute',
             'max_attempts' => 5,
             'handler' => null,
         ],
-        WebhookSource::GitHub->value => [
+        'github' => [
             'enabled' => true,
             'verifier' => GitHubSignatureVerifier::class,
             'secret' => env('GITHUB_WEBHOOK_SECRET'),
             'idempotency_extractor' => SourceIdempotencyKeyExtractor::class,
-            'headers' => [WebhookHeader::GitHubSignature->value, WebhookHeader::GitHubEvent->value, WebhookHeader::GitHubDelivery->value],
-            'event_type_header' => WebhookHeader::GitHubEvent->value,
-            // Processing/handler throttle only. Accepted events remain buffered and are never rejected by this limit.
+            'headers' => ['X-Hub-Signature-256', 'X-GitHub-Event', 'X-GitHub-Delivery'],
+            'event_type_header' => 'X-GitHub-Event',
             'rate_limit' => '60/minute',
             'max_attempts' => 5,
             'handler' => null,
         ],
-        WebhookSource::Shopify->value => [
+        'shopify' => [
             'enabled' => true,
             'verifier' => ShopifySignatureVerifier::class,
             'secret' => env('SHOPIFY_WEBHOOK_SECRET'),
             'idempotency_extractor' => SourceIdempotencyKeyExtractor::class,
-            'headers' => [WebhookHeader::ShopifySignature->value, WebhookHeader::ShopifyTopic->value, WebhookHeader::ShopifyWebhookId->value],
-            'event_type_header' => WebhookHeader::ShopifyTopic->value,
-            // Processing/handler throttle only. Accepted events remain buffered and are never rejected by this limit.
+            'headers' => ['X-Shopify-Hmac-Sha256', 'X-Shopify-Topic', 'X-Shopify-Webhook-Id'],
+            'event_type_header' => 'X-Shopify-Topic',
             'rate_limit' => '120/minute',
             'max_attempts' => 5,
             'handler' => null,
