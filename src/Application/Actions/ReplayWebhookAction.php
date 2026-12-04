@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace WebhookShield\Application\Actions;
 
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use InvalidArgumentException;
 use WebhookShield\Application\Contracts\DurableWebhookDispatcherContract;
 use WebhookShield\Application\Contracts\ReplayOperationContract;
+use WebhookShield\Application\Contracts\ReplayPayloadAuditContract;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
 use WebhookShield\Application\Policies\RateLimitPolicy;
 use WebhookShield\Domain\Entities\WebhookEvent;
@@ -21,6 +23,7 @@ final readonly class ReplayWebhookAction
         private ReplayOperationContract $operation,
         private DurableWebhookDispatcherContract $dispatcher,
         private WebhookRepositoryContract $events,
+        private ReplayPayloadAuditContract $payloadAudit,
     ) {}
 
     public function replay(string $webhookEventId, ?Payload $editedPayload = null): WebhookEvent
@@ -40,7 +43,18 @@ final readonly class ReplayWebhookAction
                 throw new InvalidArgumentException('The webhook event is not eligible for replay.');
             }
 
-            $replayed = $this->operation->replay($webhookEventId);
+            $originalPayload = $event->originalPayload ?? $event->payload;
+            $replayed = $this->operation->replay($webhookEventId, $editedPayload);
+
+            if ($editedPayload !== null) {
+                $editedBy = Auth::id();
+                $this->payloadAudit->record(
+                    $replayed->id,
+                    $originalPayload,
+                    $editedPayload,
+                    $editedBy === null ? null : (string) $editedBy,
+                );
+            }
             $this->dispatcher->dispatch($replayed);
 
             return $replayed;

@@ -18,7 +18,8 @@ final class WebhookEvent
         public readonly string $source,
         public readonly string $eventType,
         public readonly IdempotencyKey $idempotencyKey,
-        public readonly Payload $payload,
+        public private(set) Payload $payload,
+        public readonly ?Payload $originalPayload,
         public readonly WebhookHeaders $headers,
         public private(set) EventStatus $status,
         public private(set) int $attempts,
@@ -43,6 +44,7 @@ final class WebhookEvent
             eventType: $eventType,
             idempotencyKey: $idempotencyKey,
             payload: $payload,
+            originalPayload: $payload,
             headers: $headers,
             status: EventStatus::Pending,
             attempts: 0,
@@ -80,6 +82,11 @@ final class WebhookEvent
         $this->transitionTo(EventStatus::DeadLettered);
         $this->lastError = $error;
         $this->nextRetryAt = null;
+    }
+
+    public function replacePayloadForReplay(Payload $payload): void
+    {
+        $this->payload = $payload;
     }
 
     public function replay(): void

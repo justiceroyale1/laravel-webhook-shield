@@ -1,0 +1,20 @@
+<?php
+
+declare(strict_types=1);
+
+namespace WebhookShield\Infrastructure\Database\Models;
+
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+
+class ReplayPayloadEditModel extends Model
+{
+    use HasUuids;
+
+    public function getTable(): string
+    {
+        return (string) config('webhook-shield.table_names.events', 'webhook_shield_events').'_payload_edits';
+    }
+
+    protected $guarded = [];
+}

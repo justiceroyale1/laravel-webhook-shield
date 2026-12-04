@@ -25,6 +25,9 @@ final class DomainMapper
             eventType: (string) $model->getAttribute('event_type'),
             idempotencyKey: IdempotencyKey::fromString((string) $model->getAttribute('idempotency_key')),
             payload: Payload::fromRaw((string) $model->getAttribute('payload')),
+            originalPayload: $model->getAttribute('original_payload') === null
+                ? null
+                : Payload::fromRaw((string) $model->getAttribute('original_payload')),
             headers: WebhookHeaders::fromArray((array) $model->getAttribute('headers')),
             status: EventStatus::from((string) $model->getAttribute('status')),
             attempts: (int) $model->getAttribute('attempts'),
@@ -43,6 +46,7 @@ final class DomainMapper
             'event_type' => $event->eventType,
             'idempotency_key' => $event->idempotencyKey->value(),
             'payload' => $event->payload->raw(),
+            'original_payload' => $event->originalPayload?->raw(),
             'headers' => $event->headers->all(),
             'status' => $event->status->value,
             'attempts' => $event->attempts,

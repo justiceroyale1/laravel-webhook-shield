@@ -10,7 +10,7 @@ use WebhookShield\Domain\ValueObjects\Payload;
 use WebhookShield\Domain\ValueObjects\WebhookHeaders;
 use WebhookShield\Domain\ValueObjects\WebhookSource;
 
-it('validates webhook event lifecycle transitions', function () {
+test('validates webhook event lifecycle transitions', function () {
     $event = WebhookEvent::pending(
         id: 'event-1',
         source: WebhookSource::Stripe->value,
@@ -34,7 +34,7 @@ it('validates webhook event lifecycle transitions', function () {
         ->and($event->processedAt)->toBeNull();
 });
 
-it('rejects invalid lifecycle transitions', function () {
+test('rejects invalid lifecycle transitions', function () {
     $event = WebhookEvent::pending(
         id: 'event-2',
         source: WebhookSource::GitHub->value,
@@ -48,7 +48,7 @@ it('rejects invalid lifecycle transitions', function () {
         ->toThrow(InvalidEventStatusTransition::class);
 });
 
-it('normalizes headers and idempotency keys', function () {
+test('normalizes headers and idempotency keys', function () {
     $headers = WebhookHeaders::fromArray(['X-Webhook-ID' => 'abc']);
 
     expect($headers->get('x-webhook-id'))->toBe('abc')

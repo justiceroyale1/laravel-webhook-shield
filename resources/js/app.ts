@@ -1,8 +1,21 @@
-import { createApp } from 'vue'
-import Dashboard from './pages/Dashboard.vue'
+import { createApp, h, type DefineComponent } from 'vue'
+import { createInertiaApp } from '@inertiajs/vue3'
+import './css/app.css'
 
-const app = document.getElementById('webhook-shield-app')
+createInertiaApp({
+  resolve: (name) => {
+    const pages = import.meta.glob('./pages/**/*.vue', { eager: true })
+    const page = pages[`./pages/${name}.vue`] as { default: DefineComponent } | undefined
 
-if (app) {
-    createApp(Dashboard).mount(app)
-}
+    if (!page) {
+      throw new Error(`Unknown Inertia page: ${name}`)
+    }
+
+    return page
+  },
+  setup({ el, App, props, plugin }) {
+    createApp({ render: () => h(App, props) })
+      .use(plugin)
+      .mount(el)
+  },
+})

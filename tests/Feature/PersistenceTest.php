@@ -23,7 +23,7 @@ beforeEach(function () {
     $this->artisan('migrate', ['--database' => 'sqlite'])->run();
 });
 
-it('creates webhook persistence tables and required indexes', function () {
+test('creates webhook persistence tables and required indexes', function () {
     $eventsTable = (string) config('webhook-shield.table_names.events', 'webhook_shield_events');
     $attemptsTable = (string) config('webhook-shield.table_names.attempts', 'webhook_shield_attempts');
 
@@ -39,7 +39,7 @@ it('creates webhook persistence tables and required indexes', function () {
         ]))->toBeTrue();
 });
 
-it('persists events and enforces source and idempotency uniqueness', function () {
+test('persists events and enforces source and idempotency uniqueness', function () {
     /** @var WebhookRepositoryContract $repository */
     $repository = app(WebhookRepositoryContract::class);
 
@@ -70,7 +70,7 @@ it('persists events and enforces source and idempotency uniqueness', function ()
         ->toThrow(UniqueConstraintViolationException::class);
 });
 
-it('replays an event while preserving its attempt history', function () {
+test('replays an event while preserving its attempt history', function () {
     $events = app(WebhookRepositoryContract::class);
     $attempts = app(DeliveryAttemptRepositoryContract::class);
     $replay = app(ReplayOperationContract::class);
@@ -109,7 +109,7 @@ it('replays an event while preserving its attempt history', function () {
         ->and($attempts->forEvent($event->id))->toHaveCount(2);
 });
 
-it('preserves delivery attempts and supports event queries', function () {
+test('preserves delivery attempts and supports event queries', function () {
     /** @var WebhookRepositoryContract $events */
     $events = app(WebhookRepositoryContract::class);
     /** @var DeliveryAttemptRepositoryContract $attempts */

@@ -11,15 +11,16 @@ use WebhookShield\Application\Contracts\ReplayOperationContract;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
 use WebhookShield\Domain\Entities\WebhookEvent;
 use WebhookShield\Domain\Events\EventStatus;
+use WebhookShield\Domain\ValueObjects\Payload;
 use WebhookShield\Infrastructure\Database\Models\DeliveryAttemptModel;
 
 final readonly class EloquentReplayOperation implements ReplayOperationContract
 {
     public function __construct(private WebhookRepositoryContract $events) {}
 
-    public function replay(string $webhookEventId): WebhookEvent
+    public function replay(string $webhookEventId, ?Payload $payload = null): WebhookEvent
     {
-        return DB::transaction(function () use ($webhookEventId): WebhookEvent {
+        return DB::transaction(function () use ($webhookEventId, $payload): WebhookEvent {
             $event = $this->events->find($webhookEventId);
 
             if ($event === null) {
@@ -27,6 +28,9 @@ final readonly class EloquentReplayOperation implements ReplayOperationContract
             }
 
             $event->replay();
+            if ($payload !== null) {
+                $event->replacePayloadForReplay($payload);
+            }
             $event->startProcessing();
             $this->events->save($event);
 
