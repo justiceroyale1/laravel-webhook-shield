@@ -1,0 +1,205 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+use WebhookShield\Application\Actions\ReplayWebhookAction;
+use WebhookShield\Application\Contracts\DeliveryAttemptRepositoryContract;
+use WebhookShield\Application\Contracts\WebhookHandlerContract;
+use WebhookShield\Application\Contracts\WebhookRepositoryContract;
+use WebhookShield\Domain\Entities\WebhookEvent;
+use WebhookShield\Domain\Events\EventStatus;
+use WebhookShield\Domain\Events\WebhookAttemptFailed;
+use WebhookShield\Domain\Events\WebhookDeadLettered;
+use WebhookShield\Domain\Events\WebhookDelivered;
+use WebhookShield\Domain\Exceptions\NonRetryableWebhookException;
+use WebhookShield\Domain\Exceptions\RetryableWebhookException;
+use WebhookShield\Domain\ValueObjects\IdempotencyKey;
+use WebhookShield\Domain\ValueObjects\Payload;
+use WebhookShield\Domain\ValueObjects\WebhookHeaders;
+use WebhookShield\Domain\ValueObjects\WebhookSource;
+use WebhookShield\Infrastructure\Cache\CacheKey;
+use WebhookShield\Infrastructure\Queue\ProcessWebhookJob;
+
+beforeEach(function () {
+    // @phpstan-ignore method.notFound
+    $this->artisan('migrate', ['--database' => 'sqlite'])->run();
+    Cache::flush();
+    RateLimiter::clear(CacheKey::ProcessingRate->forSource(WebhookSource::Stripe->value));
+    RateLimiter::clear(CacheKey::BulkReplay->value);
+});
+
+final class SuccessfulWebhookHandler implements WebhookHandlerContract
+{
+    public function handle(WebhookEvent $event): void {}
+}
+
+final class RetryableWebhookHandler implements WebhookHandlerContract
+{
+    public function handle(WebhookEvent $event): void
+    {
+        throw new RetryableWebhookException('Temporary outage');
+    }
+}
+
+final class NonRetryableWebhookHandler implements WebhookHandlerContract
+{
+    public function handle(WebhookEvent $event): void
+    {
+        throw new NonRetryableWebhookException('Poison payload');
+    }
+}
+
+function createProcessingEvent(string $idempotencyKey = 'event-1', EventStatus $status = EventStatus::Pending, int $attempts = 0): WebhookEvent
+{
+    $event = WebhookEvent::pending(
+        id: (string) Str::uuid(),
+        source: WebhookSource::Stripe->value,
+        eventType: 'invoice.paid',
+        idempotencyKey: IdempotencyKey::fromString($idempotencyKey),
+        payload: Payload::fromRaw('{"id":"'.$idempotencyKey.'"}'),
+        headers: WebhookHeaders::fromArray([]),
+    );
+
+    for ($index = 0; $index < $attempts; $index++) {
+        $event->startProcessing();
+    }
+
+    if ($status === EventStatus::Failed && $attempts > 0) {
+        $event->markFailed('Previous failure');
+    }
+
+    if ($status === EventStatus::DeadLettered && $attempts > 0) {
+        $event->markFailed('Previous failure');
+        $event->markDeadLettered('Previous failure');
+    }
+
+    return $event;
+}
+
+function processEvent(WebhookEvent $event): ProcessWebhookJob
+{
+    $job = new ProcessWebhookJob($event->id);
+    app()->call([$job, 'handle']);
+
+    return $job;
+}
+
+test('successful processing delivers an event and records a completed attempt', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', SuccessfulWebhookHandler::class);
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.rate_limit', '120/minute');
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent();
+    $events->save($event);
+
+    Event::fake([WebhookDelivered::class]);
+    processEvent($event);
+
+    $persisted = $events->find($event->id);
+
+    expect($persisted?->status)->toBe(EventStatus::Delivered)
+        ->and($persisted?->attempts)->toBe(1);
+
+    Event::assertDispatched(WebhookDelivered::class);
+    expect(app(DeliveryAttemptRepositoryContract::class)->forEvent($event->id))->toHaveCount(1);
+});
+
+test('retryable failures schedule backoff and preserve attempt history', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', RetryableWebhookHandler::class);
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.max_attempts', 5);
+    config()->set('webhook-shield.backoff_seconds', [10, 60, 300]);
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent();
+    $events->save($event);
+
+    Event::fake([WebhookAttemptFailed::class]);
+    processEvent($event);
+
+    $persisted = $events->find($event->id);
+
+    expect($persisted?->status)->toBe(EventStatus::Failed)
+        ->and($persisted?->attempts)->toBe(1)
+        ->and($persisted?->nextRetryAt)->not->toBeNull();
+
+    Event::assertDispatched(WebhookAttemptFailed::class);
+    expect(app(DeliveryAttemptRepositoryContract::class)->forEvent($event->id))->toHaveCount(1);
+});
+
+test('non retryable failures enter the dlq immediately', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', NonRetryableWebhookHandler::class);
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent();
+    $events->save($event);
+
+    Event::fake([WebhookDeadLettered::class]);
+    processEvent($event);
+
+    expect($events->find($event->id)?->status)->toBe(EventStatus::DeadLettered);
+    Event::assertDispatched(WebhookDeadLettered::class);
+});
+
+test('maximum attempts move the event to the dlq', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', RetryableWebhookHandler::class);
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.max_attempts', 1);
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent(attempts: 0);
+    $events->save($event);
+
+    processEvent($event);
+
+    expect($events->find($event->id)?->status)->toBe(EventStatus::DeadLettered);
+});
+
+test('replay prevents simultaneous replay and dispatches through the normal queue', function () {
+    config()->set('webhook-shield.queue.queue', 'webhooks-test');
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', SuccessfulWebhookHandler::class);
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent(status: EventStatus::DeadLettered, attempts: 1);
+    $events->save($event);
+
+    $lock = Cache::lock(CacheKey::Replay->forId($event->id), 30);
+    expect($lock->get())->toBeTrue();
+
+    expect(fn () => app(ReplayWebhookAction::class)->replay($event->id))
+        ->toThrow(InvalidArgumentException::class);
+
+    $lock->release();
+    app(ReplayWebhookAction::class)->replay($event->id);
+
+    $persisted = $events->find($event->id);
+    expect($persisted?->status)->toBe(EventStatus::Delivered)
+        ->and(app(DeliveryAttemptRepositoryContract::class)->forEvent($event->id))->not->toBeEmpty();
+});
+
+test('bulk replay is limited by the configured replay rate', function () {
+    config()->set('webhook-shield.replay_rate_limit', '1/minute');
+
+    $events = app(WebhookRepositoryContract::class);
+    $eventOne = createProcessingEvent('bulk-one', EventStatus::DeadLettered, 1);
+    $eventTwo = createProcessingEvent('bulk-two', EventStatus::DeadLettered, 1);
+    $events->save($eventOne);
+    $events->save($eventTwo);
+
+    $action = app(ReplayWebhookAction::class);
+
+    expect($action->replayMany([$eventOne->id, $eventTwo->id]))->toBe(1);
+});
+
+test('maintenance replay prune and stats commands are registered', function () {
+    Artisan::call('list');
+    $output = Artisan::output();
+
+    expect($output)
+        ->toContain('webhook-shield:replay')
+        ->toContain('webhook-shield:prune')
+        ->toContain('webhook-shield:stats');
+});

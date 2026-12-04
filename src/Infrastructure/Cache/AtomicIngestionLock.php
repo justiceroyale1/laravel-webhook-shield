@@ -31,6 +31,6 @@ final readonly class AtomicIngestionLock implements AtomicIngestionLockContract
 
     private function name(string $source, string $idempotencyKey): string
     {
-        return 'webhook-shield:'.$source.':'.$idempotencyKey;
+        return CacheKey::Ingestion->forIngestion($source, $idempotencyKey);
     }
 }

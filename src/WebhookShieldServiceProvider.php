@@ -20,6 +20,9 @@ use WebhookShield\Infrastructure\Database\Repositories\EloquentReplayOperation;
 use WebhookShield\Infrastructure\Database\Repositories\EloquentWebhookRepository;
 use WebhookShield\Infrastructure\Idempotency\SourceIdempotencyKeyExtractor;
 use WebhookShield\Infrastructure\Queue\DurableWebhookDispatcher;
+use WebhookShield\Presentation\Console\PruneCommand;
+use WebhookShield\Presentation\Console\ReplayCommand;
+use WebhookShield\Presentation\Console\StatsCommand;
 
 class WebhookShieldServiceProvider extends ServiceProvider
 {
@@ -49,5 +52,9 @@ class WebhookShieldServiceProvider extends ServiceProvider
 
         $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
+
+        if ($this->app->runningInConsole()) {
+            $this->commands([ReplayCommand::class, PruneCommand::class, StatsCommand::class]);
+        }
     }
 }

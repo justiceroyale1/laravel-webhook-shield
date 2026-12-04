@@ -11,6 +11,7 @@ use WebhookShield\Application\Contracts\ReplayOperationContract;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
 use WebhookShield\Domain\Entities\DeliveryAttempt;
 use WebhookShield\Domain\Entities\WebhookEvent;
+use WebhookShield\Domain\Events\EventStatus;
 use WebhookShield\Domain\ValueObjects\IdempotencyKey;
 use WebhookShield\Domain\ValueObjects\Payload;
 use WebhookShield\Domain\ValueObjects\WebhookHeader;
@@ -88,7 +89,7 @@ it('replays an event while preserving its attempt history', function () {
         id: (string) Str::uuid(),
         webhookEventId: $event->id,
         attemptNumber: 1,
-        status: 'failed',
+        status: EventStatus::Failed,
         startedAt: new DateTimeImmutable,
         completedAt: new DateTimeImmutable,
         durationMs: 20,
@@ -128,7 +129,7 @@ it('preserves delivery attempts and supports event queries', function () {
         id: (string) Str::uuid(),
         webhookEventId: $event->id,
         attemptNumber: 1,
-        status: 'delivered',
+        status: EventStatus::Delivered,
         startedAt: new DateTimeImmutable,
         completedAt: new DateTimeImmutable,
         durationMs: 15,

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WebhookShield\Domain\Entities;
 
 use DateTimeImmutable;
+use WebhookShield\Domain\Events\EventStatus;
 
 final readonly class DeliveryAttempt
 {
@@ -13,7 +14,7 @@ final readonly class DeliveryAttempt
         public string $id,
         public string $webhookEventId,
         public int $attemptNumber,
-        public string $status,
+        public EventStatus $status,
         public DateTimeImmutable $startedAt,
         public ?DateTimeImmutable $completedAt,
         public ?int $durationMs,
