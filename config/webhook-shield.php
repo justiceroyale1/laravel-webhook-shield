@@ -51,7 +51,6 @@ return [
     'table_names' => [
         'events' => 'webhook_shield_events',
         'attempts' => 'webhook_shield_attempts',
-        'outbox' => 'webhook_shield_outbox',
     ],
 
     // Queue connection and queue name for processing jobs.
@@ -83,6 +82,32 @@ return [
         'enabled' => true,
         'path' => 'webhook-shield',
         'middleware' => ['web', 'auth'],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Database Outbox Relay Settings
+    |--------------------------------------------------------------------------
+    |
+    | Controls how persisted events that were not immediately dispatched to
+    | the queue (e.g., due to a temporary Redis outage or network blip during
+    | ingestion) are recovered and re-queued for processing.
+    |
+    | - enabled: When true (default), automatically registers a 1-minute
+    |            scheduled sweep (`webhook-shield:relay`) to recover any
+    |            undispatched events. Set to false if you prefer to schedule
+    |            or trigger the relay command manually.
+    |
+    | - grace_seconds: The minimum age (in seconds) an undispatched event
+    |                  (`dispatched_at IS NULL`) must reach before the relay
+    |                  considers it stuck and re-dispatches it. Prevents
+    |                  duplicate dispatches for events currently in flight.
+    |                  Defaults to 15 seconds.
+    |
+    */
+    'relay' => [
+        'enabled' => env('WEBHOOK_SHIELD_RELAY_ENABLED', true),
+        'grace_seconds' => env('WEBHOOK_SHIELD_RELAY_GRACE_SECONDS', 15),
     ],
 
     /*

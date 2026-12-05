@@ -30,6 +30,7 @@ use WebhookShield\Infrastructure\Idempotency\SourceIdempotencyKeyExtractor;
 use WebhookShield\Infrastructure\Queue\DurableWebhookDispatcher;
 use WebhookShield\Presentation\Console\ConsumeWebhookStreamCommand;
 use WebhookShield\Presentation\Console\PruneCommand;
+use WebhookShield\Presentation\Console\RelayUndispatchedWebhooksCommand;
 use WebhookShield\Presentation\Console\ReplayCommand;
 use WebhookShield\Presentation\Console\StatsCommand;
 
@@ -82,9 +83,10 @@ class WebhookShieldServiceProvider extends ServiceProvider
                 PruneCommand::class,
                 StatsCommand::class,
                 ConsumeWebhookStreamCommand::class,
+                RelayUndispatchedWebhooksCommand::class,
             ]);
 
-            $this->registerBufferSafetyNetSchedule();
+            $this->registerSchedules();
         }
 
         if (! Gate::has('viewWebhookShield')) {
@@ -94,26 +96,31 @@ class WebhookShieldServiceProvider extends ServiceProvider
         }
     }
 
-    /**
-     * Registers a 1-minute safety-net sweep when using the Redis buffer
-     * in 'queue' consumer mode, ensuring any orphaned stream entries are
-     * drained even if a queue worker crashed mid-batch.
-     */
-    private function registerBufferSafetyNetSchedule(): void
+    private function registerSchedules(): void
     {
         $this->app->booted(function (): void {
-            if (! $this->shouldRegisterSafetyNetSchedule()) {
-                return;
-            }
-
             /** @var Schedule $schedule */
             $schedule = $this->app->make(Schedule::class);
 
-            $schedule->command(ConsumeWebhookStreamCommand::class, ['--once'])
-                ->name('webhook-shield:buffer-safety-net')
-                ->everyMinute()
-                ->withoutOverlapping(expiresAt: 5)
-                ->runInBackground();
+            // 1. Redis Stream buffer safety-net sweep
+            if ($this->shouldRegisterSafetyNetSchedule()) {
+                $schedule->command(ConsumeWebhookStreamCommand::class, ['--once'])
+                    ->name('webhook-shield:buffer-safety-net')
+                    ->everyMinute()
+                    ->withoutOverlapping(expiresAt: 5)
+                    ->runInBackground();
+            }
+
+            // 2. Database outbox relay for undispatched events (e.g., after a Redis outage)
+            if ((bool) config('webhook-shield.relay.enabled', true)) {
+                $grace = max(5, (int) config('webhook-shield.relay.grace_seconds', 15));
+
+                $schedule->command(RelayUndispatchedWebhooksCommand::class, ['--grace' => $grace])
+                    ->name('webhook-shield:outbox-relay')
+                    ->everyMinute()
+                    ->withoutOverlapping(expiresAt: 5)
+                    ->runInBackground();
+            }
         });
     }
 

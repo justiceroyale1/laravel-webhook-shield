@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace WebhookShield\Infrastructure\Buffer;
 
 use Illuminate\Redis\Connections\PredisConnection;
-use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Throwable;
+use WebhookShield\Application\Contracts\WebhookRepositoryContract;
+use WebhookShield\Application\DTOs\WebhookEnvelope;
+use WebhookShield\Domain\Entities\WebhookEvent;
 use WebhookShield\Infrastructure\Queue\ProcessWebhookJob;
 
 final readonly class RedisStreamDrainer
 {
+    public function __construct(
+        private WebhookRepositoryContract $events,
+    ) {}
+
     /**
      * Drains buffered webhooks for a single provider from its Redis Stream.
      *
@@ -112,9 +117,9 @@ final readonly class RedisStreamDrainer
      */
     private function flushBatch(mixed $redis, string $streamKey, string $group, array $messages): int
     {
-        $rows = [];
+        /** @var list<WebhookEvent> $events */
+        $events = [];
         $streamIds = [];
-        $now = now();
 
         foreach ($messages as $streamId => $fields) {
             // Skip nil/deleted entries that XAUTOCLAIM can occasionally surface
@@ -124,35 +129,17 @@ final readonly class RedisStreamDrainer
                 continue;
             }
 
-            $data = json_decode($fields['envelope'], true, 512, JSON_THROW_ON_ERROR);
             $streamIds[] = $streamId;
 
-            $rows[] = [
-                'id' => $data['event_id'],
-                'source' => $data['source'],
-                'event_type' => $data['event_type'],
-                'idempotency_key' => $data['idempotency_key'],
-                'headers' => json_encode($data['headers'], JSON_THROW_ON_ERROR),
-                'payload' => $data['payload'],
-                'status' => 'pending',
-                'attempts' => 0,
-                'received_at' => isset($data['received_at'])
-                    ? Carbon::parse($data['received_at'])
-                    : $now,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ];
+            $events[] = WebhookEnvelope::fromJson($fields['envelope'])->toDomainEvent();
         }
 
-        if ($rows !== []) {
-            $eventsTable = (string) config('webhook-shield.table_names.events', 'webhook_shield_events');
+        if ($events !== []) {
+            // Single source of truth for schema mapping & bulk INSERT ... ON CONFLICT DO NOTHING
+            $this->events->insertManyIfNotExists($events);
 
-            DB::transaction(function () use ($rows, $eventsTable): void {
-                DB::table($eventsTable)->insertOrIgnore($rows);
-            });
-
-            foreach ($rows as $row) {
-                ProcessWebhookJob::dispatch($row['id']);
+            foreach ($events as $event) {
+                ProcessWebhookJob::dispatch($event->id);
             }
         }
 
@@ -160,6 +147,6 @@ final readonly class RedisStreamDrainer
             $redis->xack($streamKey, $group, $streamIds);
         }
 
-        return count($rows);
+        return count($events);
     }
 }

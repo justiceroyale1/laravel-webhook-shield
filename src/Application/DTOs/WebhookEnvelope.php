@@ -4,7 +4,14 @@ declare(strict_types=1);
 
 namespace WebhookShield\Application\DTOs;
 
+use DateTimeImmutable;
+use JsonException;
 use JsonSerializable;
+use WebhookShield\Domain\Entities\WebhookEvent;
+use WebhookShield\Domain\UtcClock;
+use WebhookShield\Domain\ValueObjects\IdempotencyKey;
+use WebhookShield\Domain\ValueObjects\Payload;
+use WebhookShield\Domain\ValueObjects\WebhookHeaders;
 
 final readonly class WebhookEnvelope implements JsonSerializable
 {
@@ -22,12 +29,10 @@ final readonly class WebhookEnvelope implements JsonSerializable
         public array $headers = [],
         ?string $receivedAt = null,
     ) {
-        $this->receivedAt = $receivedAt ?? now()->toIso8601String();
+        $this->receivedAt = $receivedAt ?? UtcClock::now()->format(\DateTimeInterface::ATOM);
     }
 
     /**
-     * Reconstructs a WebhookEnvelope from a decoded Redis Stream JSON payload.
-     *
      * @param  array{
      *     event_id: string,
      *     source: string,
@@ -45,9 +50,42 @@ final readonly class WebhookEnvelope implements JsonSerializable
             source: $data['source'],
             eventType: $data['event_type'],
             idempotencyKey: $data['idempotency_key'],
-            headers: $data['headers'] ?? [],
             payload: $data['payload'],
-            receivedAt: $data['received_at'] ?? now()->toIso8601String(),
+            headers: $data['headers'] ?? [],
+            receivedAt: $data['received_at'] ?? null,
+        );
+    }
+
+    /**
+     * @throws JsonException
+     */
+    public static function fromJson(string $rawEnvelope): self
+    {
+        /** @var array{
+         *     event_id: string,
+         *     source: string,
+         *     event_type: string,
+         *     idempotency_key: string,
+         *     headers?: array<string, string|list<string>|null>,
+         *     payload: string,
+         *     received_at?: string
+         * } $data
+         */
+        $data = json_decode($rawEnvelope, true, 512, JSON_THROW_ON_ERROR);
+
+        return self::fromArray($data);
+    }
+
+    public function toDomainEvent(): WebhookEvent
+    {
+        return WebhookEvent::pending(
+            id: $this->eventId,
+            source: $this->source,
+            eventType: $this->eventType,
+            idempotencyKey: IdempotencyKey::fromString($this->idempotencyKey),
+            payload: Payload::fromRaw($this->payload),
+            headers: WebhookHeaders::fromArray($this->headers),
+            receivedAt: new DateTimeImmutable($this->receivedAt),
         );
     }
 

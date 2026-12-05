@@ -7,6 +7,7 @@ namespace WebhookShield\Domain\Entities;
 use DateTimeImmutable;
 use WebhookShield\Domain\Events\EventStatus;
 use WebhookShield\Domain\Exceptions\InvalidEventStatusTransition;
+use WebhookShield\Domain\UtcClock;
 use WebhookShield\Domain\ValueObjects\IdempotencyKey;
 use WebhookShield\Domain\ValueObjects\Payload;
 use WebhookShield\Domain\ValueObjects\WebhookHeaders;
@@ -27,6 +28,7 @@ final class WebhookEvent
         public readonly DateTimeImmutable $receivedAt,
         public private(set) ?DateTimeImmutable $processedAt,
         public private(set) ?DateTimeImmutable $nextRetryAt,
+        public private(set) ?DateTimeImmutable $dispatchedAt,
     ) {}
 
     public static function pending(
@@ -49,24 +51,26 @@ final class WebhookEvent
             status: EventStatus::Pending,
             attempts: 0,
             lastError: null,
-            receivedAt: $receivedAt ?? new DateTimeImmutable,
+            receivedAt: UtcClock::resolve($receivedAt),
             processedAt: null,
             nextRetryAt: null,
+            dispatchedAt: null,
         );
     }
 
-    public function startProcessing(?DateTimeImmutable $nextRetryAt = null): void
+    public function startProcessing(?DateTimeImmutable $nextRetryAt = null, ?DateTimeImmutable $dispatchedAt = null): void
     {
         $this->transitionTo(EventStatus::Processing);
         $this->attempts++;
-        $this->nextRetryAt = $nextRetryAt;
+        $this->nextRetryAt = $nextRetryAt === null ? null : UtcClock::from($nextRetryAt);
+        $this->dispatchedAt ??= UtcClock::resolve($dispatchedAt);
     }
 
     public function markDelivered(?DateTimeImmutable $processedAt = null): void
     {
         $this->transitionTo(EventStatus::Delivered);
         $this->lastError = null;
-        $this->processedAt = $processedAt ?? new DateTimeImmutable;
+        $this->processedAt = UtcClock::resolve($processedAt);
         $this->nextRetryAt = null;
     }
 
@@ -74,7 +78,7 @@ final class WebhookEvent
     {
         $this->transitionTo(EventStatus::Failed);
         $this->lastError = $error;
-        $this->nextRetryAt = $nextRetryAt;
+        $this->nextRetryAt = $nextRetryAt === null ? null : UtcClock::from($nextRetryAt);
     }
 
     public function markDeadLettered(string $error): void
@@ -95,6 +99,7 @@ final class WebhookEvent
         $this->processedAt = null;
         $this->lastError = null;
         $this->nextRetryAt = null;
+        $this->dispatchedAt = null;
     }
 
     private function transitionTo(EventStatus $status): void

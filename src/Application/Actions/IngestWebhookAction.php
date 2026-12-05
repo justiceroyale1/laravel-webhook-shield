@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace WebhookShield\Application\Actions;
 
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use JsonException;
 use RuntimeException;
 use Throwable;
-use WebhookShield\Application\Contracts\AtomicIngestionLockContract;
+// use WebhookShield\Application\Contracts\AtomicIngestionLockContract;
 use WebhookShield\Application\Contracts\DurableWebhookDispatcherContract;
 use WebhookShield\Application\Contracts\IdempotencyKeyExtractorContract;
 use WebhookShield\Application\Contracts\IngestBufferContract;
@@ -29,7 +28,6 @@ final readonly class IngestWebhookAction
     public function __construct(
         private WebhookRepositoryContract $events,
         private IdempotencyKeyExtractorContract $extractors,
-        private AtomicIngestionLockContract $lock,
         private DurableWebhookDispatcherContract $dispatcher,
         private IngestBufferContract $buffer,
     ) {}
@@ -40,7 +38,6 @@ final readonly class IngestWebhookAction
         $stage = IngestionStage::SourceResolution;
         $idempotencyKey = null;
         $eventId = null;
-        $lockAcquired = false;
 
         try {
             $sourceConfig = $this->resolveSource($source);
@@ -94,37 +91,34 @@ final readonly class IngestWebhookAction
                 return $this->ingestViaRedisBuffer($source, $sourceConfig, $rawPayload, $headers, $idempotencyKey, $eventId, $stage);
             }
 
-            $stage = IngestionStage::AtomicLock;
-            $lockAcquired = $this->lock->acquire($source, $idempotencyKey->value());
-
-            $stage = IngestionStage::DuplicateLookup;
-            $existing = $this->events->findBySourceAndIdempotencyKey($source, $idempotencyKey->value());
-            if ($existing !== null) {
-                return IngestionResult::duplicate($existing->id);
-            }
-
             $stage = IngestionStage::EventCreation;
             $event = $this->createEvent($source, $sourceConfig, $rawPayload, $headers, $idempotencyKey);
             $eventId = $event->id;
 
+            // Single atomic SQL INSERT ... ON CONFLICT DO NOTHING / INSERT IGNORE
             $stage = IngestionStage::Persistence;
-            $this->dispatcher->persistAndOutbox($event);
+            if (! $this->events->insertIfNotExists($event)) {
+                $stage = IngestionStage::DuplicateLookup;
 
+                return IngestionResult::duplicate();
+            }
+
+            // If queue dispatch fails (e.g., Redis blip), the event remains safely persisted
+            // with dispatched_at = null so the relay command can pick it up later.
             $stage = IngestionStage::QueueDispatch;
-            $this->dispatcher->dispatch($event);
-
-            $stage = IngestionStage::OutboxUpdate;
-            $this->dispatcher->markDispatched($event->id);
+            try {
+                $this->dispatcher->dispatch($event->id);
+            } catch (Throwable $queueException) {
+                $this->logFailure(
+                    $stage,
+                    $source,
+                    $idempotencyKey->value(),
+                    $queueException,
+                    $event->id,
+                );
+            }
 
             return IngestionResult::accepted($event->id);
-        } catch (UniqueConstraintViolationException $exception) {
-            $stage = IngestionStage::UniqueConstraintRace;
-
-            return $this->handleUniqueRace(
-                $source,
-                $idempotencyKey?->value(),
-                $exception,
-            );
         } catch (Throwable $exception) {
             $this->logFailure(
                 $stage,
@@ -135,14 +129,6 @@ final readonly class IngestWebhookAction
             );
 
             return IngestionResult::temporaryFailure();
-        } finally {
-            if ($lockAcquired && $idempotencyKey !== null) {
-                try {
-                    $this->lock->release($source, $idempotencyKey->value());
-                } catch (Throwable $exception) {
-                    $this->logFailure(IngestionStage::LockRelease, $source, $idempotencyKey->value(), $exception);
-                }
-            }
         }
     }
 
@@ -162,7 +148,8 @@ final readonly class IngestWebhookAction
         IngestionStage &$stage,
     ): IngestionResult {
         $stage = IngestionStage::Persistence;
-        $eventId = (string) Str::uuid();
+        $eventId = (string) Str::uuid7();
+        $relevantHeaders = $this->relevantHeaders($headers, $this->configuredHeaderNames($sourceConfig));
 
         $bufferResult = $this->buffer->push(
             envelope: new WebhookEnvelope(
@@ -170,9 +157,8 @@ final readonly class IngestWebhookAction
                 source: $source,
                 eventType: $this->eventType($sourceConfig, $headers, $rawPayload),
                 idempotencyKey: $idempotencyKey->value(),
-                headers: $headers,
                 payload: $rawPayload,
-                receivedAt: now()->toIso8601String(),
+                headers: $relevantHeaders,
             ),
         );
 
@@ -278,34 +264,13 @@ final readonly class IngestWebhookAction
         $relevantHeaders = $this->relevantHeaders($headers, $relevantHeaderNames);
 
         return WebhookEvent::pending(
-            id: (string) Str::uuid(),
+            id: (string) Str::uuid7(),
             source: $source,
             eventType: $eventType,
             idempotencyKey: $idempotencyKey,
             payload: Payload::fromRaw($payload),
             headers: WebhookHeaders::fromArray($relevantHeaders),
         );
-    }
-
-    private function handleUniqueRace(string $source, ?string $idempotencyKey, UniqueConstraintViolationException $exception): IngestionResult
-    {
-        $this->logFailure(IngestionStage::UniqueConstraintRace, $source, $idempotencyKey, $exception);
-
-        if ($idempotencyKey === null) {
-            return IngestionResult::temporaryFailure();
-        }
-
-        try {
-            $existing = $this->events->findBySourceAndIdempotencyKey($source, $idempotencyKey);
-        } catch (Throwable $lookupException) {
-            $this->logFailure(IngestionStage::DuplicateLookup, $source, $idempotencyKey, $lookupException);
-
-            return IngestionResult::temporaryFailure();
-        }
-
-        return $existing === null
-            ? IngestionResult::temporaryFailure()
-            : IngestionResult::duplicate($existing->id);
     }
 
     private function logFailure(IngestionStage $stage, string $source, ?string $idempotencyKey, Throwable $exception, ?string $eventId = null): void

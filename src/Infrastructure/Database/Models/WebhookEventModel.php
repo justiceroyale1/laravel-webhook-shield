@@ -23,9 +23,12 @@ class WebhookEventModel extends Model
     protected $casts = [
         'headers' => 'array',
         'attempts' => 'integer',
-        'received_at' => 'datetime',
-        'processed_at' => 'datetime',
-        'next_retry_at' => 'datetime',
+        'received_at' => 'immutable_datetime',
+        'dispatched_at' => 'immutable_datetime',
+        'processed_at' => 'immutable_datetime',
+        'next_retry_at' => 'immutable_datetime',
+        'created_at' => 'immutable_datetime',
+        'updated_at' => 'immutable_datetime',
     ];
 
     /** @return HasMany<DeliveryAttemptModel, $this> */

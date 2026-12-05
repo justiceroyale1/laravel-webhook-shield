@@ -16,7 +16,7 @@ final readonly class IngestionResult
         return new self(IngestionStatus::Accepted, $eventId);
     }
 
-    public static function duplicate(string $eventId): self
+    public static function duplicate(?string $eventId = null): self
     {
         return new self(IngestionStatus::Duplicate, $eventId);
     }

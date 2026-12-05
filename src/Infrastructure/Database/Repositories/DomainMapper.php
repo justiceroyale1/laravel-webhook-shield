@@ -4,14 +4,13 @@ declare(strict_types=1);
 
 namespace WebhookShield\Infrastructure\Database\Repositories;
 
-use DateTimeImmutable;
-use DateTimeInterface;
 use WebhookShield\Domain\Entities\DeliveryAttempt;
 use WebhookShield\Domain\Entities\WebhookEvent;
 use WebhookShield\Domain\Events\EventStatus;
 use WebhookShield\Domain\ValueObjects\IdempotencyKey;
 use WebhookShield\Domain\ValueObjects\Payload;
 use WebhookShield\Domain\ValueObjects\WebhookHeaders;
+use WebhookShield\Infrastructure\Database\DatabaseTimestamp;
 use WebhookShield\Infrastructure\Database\Models\DeliveryAttemptModel;
 use WebhookShield\Infrastructure\Database\Models\WebhookEventModel;
 
@@ -32,9 +31,10 @@ final class DomainMapper
             status: EventStatus::from((string) $model->getAttribute('status')),
             attempts: (int) $model->getAttribute('attempts'),
             lastError: $model->getAttribute('last_error') === null ? null : (string) $model->getAttribute('last_error'),
-            receivedAt: $this->immutable($model->getAttribute('received_at')),
-            processedAt: $this->nullableImmutable($model->getAttribute('processed_at')),
-            nextRetryAt: $this->nullableImmutable($model->getAttribute('next_retry_at')),
+            receivedAt: DatabaseTimestamp::parse($model->getAttribute('received_at')),
+            processedAt: DatabaseTimestamp::parseNullable($model->getAttribute('processed_at')),
+            nextRetryAt: DatabaseTimestamp::parseNullable($model->getAttribute('next_retry_at')),
+            dispatchedAt: DatabaseTimestamp::parseNullable($model->getAttribute('dispatched_at')),
         );
     }
 
@@ -54,6 +54,7 @@ final class DomainMapper
             'received_at' => $event->receivedAt,
             'processed_at' => $event->processedAt,
             'next_retry_at' => $event->nextRetryAt,
+            'dispatched_at' => $event->dispatchedAt,
         ]);
 
         return $model;
@@ -66,8 +67,8 @@ final class DomainMapper
             webhookEventId: (string) $model->getAttribute('webhook_event_id'),
             attemptNumber: (int) $model->getAttribute('attempt_number'),
             status: EventStatus::from((string) $model->getAttribute('status')),
-            startedAt: $this->immutable($model->getAttribute('started_at')),
-            completedAt: $this->nullableImmutable($model->getAttribute('completed_at')),
+            startedAt: DatabaseTimestamp::parse($model->getAttribute('started_at')),
+            completedAt: DatabaseTimestamp::parseNullable($model->getAttribute('completed_at')),
             durationMs: $model->getAttribute('duration_ms') === null ? null : (int) $model->getAttribute('duration_ms'),
             exceptionClass: $model->getAttribute('exception_class') === null ? null : (string) $model->getAttribute('exception_class'),
             errorMessage: $model->getAttribute('error_message') === null ? null : (string) $model->getAttribute('error_message'),
@@ -91,23 +92,5 @@ final class DomainMapper
         ]);
 
         return $model;
-    }
-
-    private function immutable(mixed $value): DateTimeImmutable
-    {
-        if ($value instanceof DateTimeImmutable) {
-            return $value;
-        }
-
-        if ($value instanceof DateTimeInterface) {
-            return DateTimeImmutable::createFromInterface($value);
-        }
-
-        return new DateTimeImmutable((string) $value);
-    }
-
-    private function nullableImmutable(mixed $value): ?DateTimeImmutable
-    {
-        return $value === null ? null : $this->immutable($value);
     }
 }

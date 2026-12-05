@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use WebhookShield\Application\Actions\ReplayWebhookAction;
@@ -57,7 +59,7 @@ final class NonRetryableWebhookHandler implements WebhookHandlerContract
 function createProcessingEvent(string $idempotencyKey = 'event-1', EventStatus $status = EventStatus::Pending, int $attempts = 0): WebhookEvent
 {
     $event = WebhookEvent::pending(
-        id: (string) Str::uuid(),
+        id: (string) Str::uuid7(),
         source: WebhookSource::Stripe->value,
         eventType: 'invoice.paid',
         idempotencyKey: IdempotencyKey::fromString($idempotencyKey),
@@ -89,13 +91,14 @@ function processEvent(WebhookEvent $event): ProcessWebhookJob
     return $job;
 }
 
-test('successful processing delivers an event and records a completed attempt', function () {
+test('successful processing delivers an event, sets dispatchedAt, and records a completed attempt', function () {
     config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', SuccessfulWebhookHandler::class);
     config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.rate_limit', '120/minute');
 
     $events = app(WebhookRepositoryContract::class);
     $event = createProcessingEvent();
-    $events->save($event);
+    expect($events->insertIfNotExists($event))->toBeTrue();
+    expect($events->find($event->id)?->dispatchedAt)->toBeNull();
 
     Event::fake([WebhookDelivered::class]);
     processEvent($event);
@@ -103,10 +106,30 @@ test('successful processing delivers an event and records a completed attempt', 
     $persisted = $events->find($event->id);
 
     expect($persisted?->status)->toBe(EventStatus::Delivered)
-        ->and($persisted?->attempts)->toBe(1);
+        ->and($persisted?->attempts)->toBe(1)
+        ->and($persisted?->dispatchedAt)->not->toBeNull();
 
     Event::assertDispatched(WebhookDelivered::class);
     expect(app(DeliveryAttemptRepositoryContract::class)->forEvent($event->id))->toHaveCount(1);
+});
+
+test('repository atomically ignores duplicate idempotency keys on single and bulk inserts', function () {
+    $events = app(WebhookRepositoryContract::class);
+
+    $first = createProcessingEvent('dup-key-1');
+    $duplicate = createProcessingEvent('dup-key-1');
+    $second = createProcessingEvent('dup-key-2');
+
+    expect($events->insertIfNotExists($first))->toBeTrue()
+        ->and($events->insertIfNotExists($duplicate))->toBeFalse();
+
+    // Bulk insert containing one duplicate and one brand-new event should insert only 1 row
+    $insertedCount = $events->insertManyIfNotExists([$duplicate, $second]);
+
+    expect($insertedCount)->toBe(1)
+        ->and($events->find($first->id))->not->toBeNull()
+        ->and($events->find($duplicate->id))->toBeNull()
+        ->and($events->find($second->id))->not->toBeNull();
 });
 
 test('retryable failures schedule backoff and preserve attempt history', function () {
@@ -116,7 +139,7 @@ test('retryable failures schedule backoff and preserve attempt history', functio
 
     $events = app(WebhookRepositoryContract::class);
     $event = createProcessingEvent();
-    $events->save($event);
+    $events->insertIfNotExists($event);
 
     Event::fake([WebhookAttemptFailed::class]);
     processEvent($event);
@@ -136,7 +159,7 @@ test('non retryable failures enter the dlq immediately', function () {
 
     $events = app(WebhookRepositoryContract::class);
     $event = createProcessingEvent();
-    $events->save($event);
+    $events->insertIfNotExists($event);
 
     Event::fake([WebhookDeadLettered::class]);
     processEvent($event);
@@ -151,7 +174,7 @@ test('maximum attempts move the event to the dlq', function () {
 
     $events = app(WebhookRepositoryContract::class);
     $event = createProcessingEvent(attempts: 0);
-    $events->save($event);
+    $events->insertIfNotExists($event);
 
     processEvent($event);
 
@@ -194,12 +217,42 @@ test('bulk replay is limited by the configured replay rate', function () {
     expect($action->replayMany([$eventOne->id, $eventTwo->id]))->toBe(1);
 });
 
-test('maintenance replay prune and stats commands are registered', function () {
+test('relay command recovers stuck undispatched events past the grace period', function () {
+    Queue::fake();
+    config()->set('webhook-shield.queue.name', 'webhooks-relay');
+
+    $events = app(WebhookRepositoryContract::class);
+
+    // 1. Stuck event older than grace period (should be relayed)
+    $stuckEvent = createProcessingEvent('stuck-event');
+    $events->insertIfNotExists($stuckEvent);
+    DB::table(config('webhook-shield.table_names.events', 'webhook_shield_events'))
+        ->where('id', $stuckEvent->id)
+        ->update(['created_at' => now()->subSeconds(60)]);
+
+    // 2. Fresh event within grace period (should NOT be relayed yet)
+    $freshEvent = createProcessingEvent('fresh-event');
+    $events->insertIfNotExists($freshEvent);
+
+    Artisan::call('webhook-shield:relay', ['--grace' => 15]);
+
+    Queue::assertPushedOn('webhooks-relay', ProcessWebhookJob::class, function (ProcessWebhookJob $job) use ($stuckEvent) {
+        return $job->eventId === $stuckEvent->id;
+    });
+
+    Queue::assertNotPushed(ProcessWebhookJob::class, function (ProcessWebhookJob $job) use ($freshEvent) {
+        return $job->eventId === $freshEvent->id;
+    });
+});
+
+test('maintenance relay consume prune and stats commands are registered', function () {
     Artisan::call('list');
     $output = Artisan::output();
 
     expect($output)
         ->toContain('webhook-shield:replay')
+        ->toContain('webhook-shield:relay')
+        ->toContain('webhook-shield:consume')
         ->toContain('webhook-shield:prune')
         ->toContain('webhook-shield:stats');
 });

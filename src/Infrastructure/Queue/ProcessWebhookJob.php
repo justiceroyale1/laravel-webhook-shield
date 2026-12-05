@@ -124,7 +124,7 @@ final class ProcessWebhookJob implements ShouldQueue
     private function newAttempt(WebhookEvent $event, EventStatus $status): DeliveryAttempt
     {
         return new DeliveryAttempt(
-            id: (string) Str::uuid(),
+            id: (string) Str::uuid7(),
             webhookEventId: $event->id,
             attemptNumber: $event->attempts,
             status: $status,

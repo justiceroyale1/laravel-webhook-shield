@@ -17,4 +17,12 @@ class ReplayPayloadEditModel extends Model
     }
 
     protected $guarded = [];
+
+    /** @var array<string,string> */
+    protected $casts = [
+        'original_payload' => 'array',
+        'edited_payload' => 'array',
+        'created_at' => 'immutable_datetime',
+        'updated_at' => 'immutable_datetime',
+    ];
 }

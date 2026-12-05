@@ -22,10 +22,12 @@ class DeliveryAttemptModel extends Model
     /** @var array<string,string> */
     protected $casts = [
         'attempt_number' => 'integer',
-        'started_at' => 'datetime',
-        'completed_at' => 'datetime',
+        'started_at' => 'immutable_datetime',
+        'completed_at' => 'immutable_datetime',
         'duration_ms' => 'integer',
         'response_metadata' => 'array',
+        'created_at' => 'immutable_datetime',
+        'updated_at' => 'immutable_datetime',
     ];
 
     /** @return BelongsTo<WebhookEventModel, $this> */
