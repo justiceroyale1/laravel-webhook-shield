@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace WebhookShield;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use WebhookShield\Application\Contracts\AtomicIngestionLockContract;
@@ -12,9 +13,11 @@ use WebhookShield\Application\Contracts\DeliveryAttemptRepositoryContract;
 use WebhookShield\Application\Contracts\DurableWebhookDispatcherContract;
 use WebhookShield\Application\Contracts\EventQueryContract;
 use WebhookShield\Application\Contracts\IdempotencyKeyExtractorContract;
+use WebhookShield\Application\Contracts\IngestBufferContract;
 use WebhookShield\Application\Contracts\ReplayOperationContract;
 use WebhookShield\Application\Contracts\ReplayPayloadAuditContract;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
+use WebhookShield\Infrastructure\Buffer\RedisStreamIngestBuffer;
 use WebhookShield\Infrastructure\Cache\AtomicIngestionLock;
 use WebhookShield\Infrastructure\Database\Repositories\DomainMapper;
 use WebhookShield\Infrastructure\Database\Repositories\EloquentDashboardQuery;
@@ -25,6 +28,7 @@ use WebhookShield\Infrastructure\Database\Repositories\EloquentReplayPayloadAudi
 use WebhookShield\Infrastructure\Database\Repositories\EloquentWebhookRepository;
 use WebhookShield\Infrastructure\Idempotency\SourceIdempotencyKeyExtractor;
 use WebhookShield\Infrastructure\Queue\DurableWebhookDispatcher;
+use WebhookShield\Presentation\Console\ConsumeWebhookStreamCommand;
 use WebhookShield\Presentation\Console\PruneCommand;
 use WebhookShield\Presentation\Console\ReplayCommand;
 use WebhookShield\Presentation\Console\StatsCommand;
@@ -49,6 +53,7 @@ class WebhookShieldServiceProvider extends ServiceProvider
             return new AtomicIngestionLock(max(1, $ttl));
         });
         $this->app->bind(DurableWebhookDispatcherContract::class, DurableWebhookDispatcher::class);
+        $this->app->bind(IngestBufferContract::class, RedisStreamIngestBuffer::class);
     }
 
     public function boot(): void
@@ -72,7 +77,14 @@ class WebhookShieldServiceProvider extends ServiceProvider
         });
 
         if ($this->app->runningInConsole()) {
-            $this->commands([ReplayCommand::class, PruneCommand::class, StatsCommand::class]);
+            $this->commands([
+                ReplayCommand::class,
+                PruneCommand::class,
+                StatsCommand::class,
+                ConsumeWebhookStreamCommand::class,
+            ]);
+
+            $this->registerBufferSafetyNetSchedule();
         }
 
         if (! Gate::has('viewWebhookShield')) {
@@ -80,5 +92,35 @@ class WebhookShieldServiceProvider extends ServiceProvider
                 return app()->environment('local');
             });
         }
+    }
+
+    /**
+     * Registers a 1-minute safety-net sweep when using the Redis buffer
+     * in 'queue' consumer mode, ensuring any orphaned stream entries are
+     * drained even if a queue worker crashed mid-batch.
+     */
+    private function registerBufferSafetyNetSchedule(): void
+    {
+        $this->app->booted(function (): void {
+            if (! $this->shouldRegisterSafetyNetSchedule()) {
+                return;
+            }
+
+            /** @var Schedule $schedule */
+            $schedule = $this->app->make(Schedule::class);
+
+            $schedule->command(ConsumeWebhookStreamCommand::class, ['--once'])
+                ->name('webhook-shield:buffer-safety-net')
+                ->everyMinute()
+                ->withoutOverlapping(expiresAt: 5)
+                ->runInBackground();
+        });
+    }
+
+    private function shouldRegisterSafetyNetSchedule(): bool
+    {
+        return config('webhook-shield.buffer.driver') === 'redis'
+            && config('webhook-shield.buffer.consumer', 'queue') === 'queue'
+            && (bool) config('webhook-shield.buffer.schedule_fallback', true);
     }
 }

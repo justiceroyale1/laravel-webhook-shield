@@ -159,7 +159,7 @@ test('maximum attempts move the event to the dlq', function () {
 });
 
 test('replay prevents simultaneous replay and dispatches through the normal queue', function () {
-    config()->set('webhook-shield.queue.queue', 'webhooks-test');
+    config()->set('webhook-shield.queue.name', 'webhooks-test');
     config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', SuccessfulWebhookHandler::class);
 
     $events = app(WebhookRepositoryContract::class);

@@ -57,7 +57,7 @@ return [
     // Queue connection and queue name for processing jobs.
     'queue' => [
         'connection' => env('WEBHOOK_SHIELD_QUEUE_CONNECTION'),
-        'queue' => env('WEBHOOK_SHIELD_QUEUE'),
+        'name' => env('WEBHOOK_SHIELD_QUEUE'),
     ],
 
     // Retry delays, in seconds, keyed by retry sequence.
@@ -83,5 +83,77 @@ return [
         'enabled' => true,
         'path' => 'webhook-shield',
         'middleware' => ['web', 'auth'],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Redis Connection
+    |--------------------------------------------------------------------------
+    |
+    | The name of the Redis connection (defined in config/database.php) that
+    | Webhook Shield will use for deduplication and stream buffering. Using a
+    | dedicated connection is recommended so cache flushes do not wipe out
+    | unprocessed webhooks or active idempotency locks.
+    |
+    */
+    'redis' => [
+        'connection' => env('WEBHOOK_SHIELD_REDIS_CONNECTION', 'default'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Stream Buffer & Idempotency Settings
+    |--------------------------------------------------------------------------
+    |
+    | Controls how verified incoming webhooks are deduplicated, buffered, and
+    | drained into persistent storage for asynchronous processing.
+    |
+    | - driver: The ingestion buffer backend to use ("redis" or "database").
+    |           "redis" atomically deduplicates incoming events via Lua and
+    |           appends them to provider-sharded Redis Streams for low-latency,
+    |           high-throughput ingestion. "database" writes directly to your
+    |           SQL transactional outbox without requiring Redis.
+    |
+    | - consumer: How buffered Redis Stream entries are drained ("queue" or
+    |             "daemon"). "queue" (default) requires zero extra processes—a
+    |             debounced queue job is dispatched onto your existing Laravel
+    |             queue workers whenever new events arrive. "daemon" disables
+    |             job dispatching so a dedicated long-running Supervisor worker
+    |             (`php artisan webhook-shield:consume`) can drain continuously.
+    |
+    | - schedule_fallback: When true (default) and using driver="redis" with
+    |                      consumer="queue", registers a 1-minute scheduled
+    |                      sweep (`webhook-shield:consume --once`) as a self-
+    |                      healing safety net in case a queue worker crashes
+    |                      mid-drain. Set to false if managing sweeps manually.
+    |
+    | - prefix: The base namespace prepended to all Redis keys created by the
+    |           buffer (e.g., `webhook-shield:{stripe}:stream`). Avoid adding
+    |           `{...}` braces here unless you intentionally want to override
+    |           per-provider Redis Cluster hash-slot sharding.
+    |
+    | - consumer_group: The Redis Stream consumer group name shared by all
+    |                   drainer workers (`DrainWebhookStreamJob` and
+    |                   `webhook-shield:consume`) so each message is delivered
+    |                   to only one worker and tracked for crash recovery via
+    |                   XAUTOCLAIM. Defaults to "webhook-shield-consumers".
+    |
+    | - idempotency_ttl: How long (in seconds) processed event IDs remain in
+    |                    Redis to reject duplicate webhook retries. Defaults to
+    |                    86400 seconds (24 hours).
+    |
+    | - max_stream_length: Approximate cap (`MAXLEN ~`) on entries retained per
+    |                      provider stream to prevent unbounded Redis memory
+    |                      growth under traffic spikes. Defaults to 100,000.
+    |
+    */
+    'buffer' => [
+        'driver' => env('WEBHOOK_SHIELD_BUFFER_DRIVER', 'redis'),
+        'consumer' => env('WEBHOOK_SHIELD_BUFFER_CONSUMER', 'queue'),
+        'schedule_fallback' => (bool) env('WEBHOOK_SHIELD_BUFFER_SCHEDULE_FALLBACK', true),
+        'prefix' => env('WEBHOOK_SHIELD_BUFFER_PREFIX', 'webhook-shield'),
+        'consumer_group' => env('WEBHOOK_SHIELD_BUFFER_CONSUMER_GROUP', 'webhook-shield-consumers'),
+        'idempotency_ttl' => (int) env('WEBHOOK_SHIELD_IDEMPOTENCY_TTL', 86400),
+        'max_stream_length' => (int) env('WEBHOOK_SHIELD_MAX_STREAM_LENGTH', 100000),
     ],
 ];

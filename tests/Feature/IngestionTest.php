@@ -18,9 +18,10 @@ beforeEach(function () {
     // @phpstan-ignore method.notFound
     $this->artisan('migrate', ['--database' => 'sqlite'])->run();
 
+    config()->set('webhook-shield.buffer.driver', 'database');
+
     Queue::fake();
 });
-
 /**
  * @return array{
  *     payload: string,

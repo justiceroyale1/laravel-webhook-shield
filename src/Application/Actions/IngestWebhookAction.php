@@ -13,10 +13,12 @@ use Throwable;
 use WebhookShield\Application\Contracts\AtomicIngestionLockContract;
 use WebhookShield\Application\Contracts\DurableWebhookDispatcherContract;
 use WebhookShield\Application\Contracts\IdempotencyKeyExtractorContract;
+use WebhookShield\Application\Contracts\IngestBufferContract;
 use WebhookShield\Application\Contracts\SignatureVerifierContract;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
 use WebhookShield\Application\DTOs\IngestionResult;
 use WebhookShield\Application\DTOs\IngestionStage;
+use WebhookShield\Application\DTOs\WebhookEnvelope;
 use WebhookShield\Domain\Entities\WebhookEvent;
 use WebhookShield\Domain\ValueObjects\IdempotencyKey;
 use WebhookShield\Domain\ValueObjects\Payload;
@@ -29,6 +31,7 @@ final readonly class IngestWebhookAction
         private IdempotencyKeyExtractorContract $extractors,
         private AtomicIngestionLockContract $lock,
         private DurableWebhookDispatcherContract $dispatcher,
+        private IngestBufferContract $buffer,
     ) {}
 
     /** @param array<string,string|list<string>|null> $headers */
@@ -87,6 +90,10 @@ final readonly class IngestWebhookAction
                 return IngestionResult::malformed();
             }
 
+            if (config('webhook-shield.buffer.driver') === 'redis') {
+                return $this->ingestViaRedisBuffer($source, $sourceConfig, $rawPayload, $headers, $idempotencyKey, $eventId, $stage);
+            }
+
             $stage = IngestionStage::AtomicLock;
             $lockAcquired = $this->lock->acquire($source, $idempotencyKey->value());
 
@@ -137,6 +144,43 @@ final readonly class IngestWebhookAction
                 }
             }
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $sourceConfig
+     * @param  array<string, string|list<string>|null>  $headers
+     *
+     * @param-out string $eventId
+     */
+    private function ingestViaRedisBuffer(
+        string $source,
+        array $sourceConfig,
+        string $rawPayload,
+        array $headers,
+        IdempotencyKey $idempotencyKey,
+        ?string &$eventId,
+        IngestionStage &$stage,
+    ): IngestionResult {
+        $stage = IngestionStage::Persistence;
+        $eventId = (string) Str::uuid();
+
+        $bufferResult = $this->buffer->push(
+            envelope: new WebhookEnvelope(
+                eventId: $eventId,
+                source: $source,
+                eventType: $this->eventType($sourceConfig, $headers, $rawPayload),
+                idempotencyKey: $idempotencyKey->value(),
+                headers: $headers,
+                payload: $rawPayload,
+                receivedAt: now()->toIso8601String(),
+            ),
+        );
+
+        if (! $bufferResult->accepted) {
+            return IngestionResult::duplicate($bufferResult->eventId);
+        }
+
+        return IngestionResult::accepted($bufferResult->eventId);
     }
 
     /** @return array<string,mixed>|null */

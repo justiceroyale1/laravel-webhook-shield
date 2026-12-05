@@ -35,7 +35,7 @@ final readonly class DurableWebhookDispatcher implements DurableWebhookDispatche
     public function dispatch(WebhookEvent $event): void
     {
         $connection = config('webhook-shield.queue.connection');
-        $queue = (string) config('webhook-shield.queue.queue');
+        $queue = (string) config('webhook-shield.queue.name');
         $job = (new ProcessWebhookJob($event->id))
             ->onConnection(is_string($connection) ? $connection : null)
             ->onQueue($queue);
