@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace WebhookShield\Application\Contracts;
 
+use WebhookShield\Application\DTOs\DecodedWebhookPayload;
 use WebhookShield\Domain\ValueObjects\IdempotencyKey;
+use WebhookShield\Domain\ValueObjects\WebhookHeaders;
 
 interface IdempotencyKeyExtractorContract
 {
-    /** @param array<string,string|list<string>|null> $headers */
-    public function extract(string $source, array $headers, string $payload): ?IdempotencyKey;
+    public function extract(string $source, WebhookHeaders $headers, DecodedWebhookPayload $payload): ?IdempotencyKey;
 }
