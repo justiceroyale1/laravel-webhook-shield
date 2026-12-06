@@ -22,4 +22,6 @@ interface WebhookRepositoryContract
     public function insertManyIfNotExists(array $events): int;
 
     public function findBySourceAndIdempotencyKey(string $source, string $idempotencyKey): ?WebhookEvent;
+
+    public function claimForProcessing(string $eventId): ?WebhookEvent;
 }

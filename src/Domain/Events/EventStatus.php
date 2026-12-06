@@ -68,4 +68,17 @@ enum EventStatus: string
             self::Pending, self::Processing => false,
         };
     }
+
+    /**
+     * Status values eligible to be atomically claimed for processing.
+     *
+     * @return list<string>
+     */
+    public static function claimableValues(): array
+    {
+        return array_values(array_map(
+            static fn (self $status): string => $status->value,
+            array_filter(self::cases(), static fn (self $status): bool => $status->isProcessingEligible()),
+        ));
+    }
 }
