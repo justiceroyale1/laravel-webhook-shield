@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace WebhookShield\Infrastructure\Buffer;
 
+use Illuminate\Redis\Connections\Connection;
 use Illuminate\Support\Facades\Redis;
 use WebhookShield\Application\Contracts\IngestBufferContract;
 use WebhookShield\Application\DTOs\BufferIngestionResult;
@@ -18,22 +19,30 @@ final readonly class RedisStreamIngestBuffer implements IngestBufferContract
         -- KEYS[3]: drain debounce lock key (e.g., webhook-shield:{stripe}:drain_lock)
         -- ARGV[1]: idempotency TTL in seconds (e.g., 86400)
         -- ARGV[2]: event UUID
-        -- ARGV[3]: serialized JSON envelope
-        -- ARGV[4]: approximate max stream length (e.g., 100000)
-        -- ARGV[5]: "1" if queue consumer should be kicked, "0" if dedicated daemon is used
+        -- ARGV[3]: source
+        -- ARGV[4]: event type
+        -- ARGV[5]: idempotency key value
+        -- ARGV[6]: JSON-encoded relevant headers
+        -- ARGV[7]: raw payload string
+        -- ARGV[8]: approximate max stream length (e.g., 100000)
+        -- ARGV[9]: "1" if queue consumer should be kicked, "0" if dedicated daemon is used
 
-        if redis.call('EXISTS', KEYS[1]) == 1 then
-            return {0, redis.call('GET', KEYS[1]), nil, 0}
+        local existing = redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[1], 'NX', 'GET')
+        if existing then
+            return {0, existing, nil, 0}
         end
 
-        redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[1])
-        local streamId = redis.call('XADD', KEYS[2], 'MAXLEN', '~', tonumber(ARGV[4]), '*',
+        local streamId = redis.call('XADD', KEYS[2], 'MAXLEN', '~', tonumber(ARGV[8]), '*',
             'event_id', ARGV[2],
-            'envelope', ARGV[3]
+            'source', ARGV[3],
+            'event_type', ARGV[4],
+            'idempotency_key', ARGV[5],
+            'headers', ARGV[6],
+            'payload', ARGV[7]
         )
 
         local shouldDispatch = 0
-        if ARGV[5] == '1' then
+        if ARGV[9] == '1' then
             if redis.call('SET', KEYS[3], '1', 'EX', 1, 'NX') then
                 shouldDispatch = 1
             end
@@ -42,6 +51,38 @@ final readonly class RedisStreamIngestBuffer implements IngestBufferContract
         return {1, ARGV[2], streamId, shouldDispatch}
     LUA;
 
+    private string $connectionName;
+
+    private string $prefix;
+
+    private int $defaultTtl;
+
+    private int $maxStreamLength;
+
+    private bool $useQueueDrainer;
+
+    private ?string $queueConnection;
+
+    private string $queueName;
+
+    public function __construct(
+        ?string $connectionName = null,
+        ?string $prefix = null,
+        ?int $defaultTtl = null,
+        ?int $maxStreamLength = null,
+        ?bool $useQueueDrainer = null,
+        ?string $queueConnection = null,
+        ?string $queueName = null,
+    ) {
+        $this->connectionName = $connectionName ?? (string) config('webhook-shield.redis.connection', 'default');
+        $this->prefix = $prefix ?? (string) config('webhook-shield.buffer.prefix', 'webhook-shield');
+        $this->defaultTtl = $defaultTtl ?? (int) config('webhook-shield.buffer.idempotency_ttl', 86400);
+        $this->maxStreamLength = $maxStreamLength ?? (int) config('webhook-shield.buffer.max_stream_length', 100000);
+        $this->useQueueDrainer = $useQueueDrainer ?? (config('webhook-shield.buffer.consumer', 'queue') === 'queue');
+        $this->queueConnection = $queueConnection ?? config('webhook-shield.queue.connection');
+        $this->queueName = $queueName ?? (string) config('webhook-shield.queue.name', 'default');
+    }
+
     /**
      * Atomically deduplicates and buffers a verified webhook into Redis Streams.
      */
@@ -49,19 +90,15 @@ final readonly class RedisStreamIngestBuffer implements IngestBufferContract
         WebhookEnvelope $envelope,
         ?int $ttlSeconds = null,
     ): BufferIngestionResult {
-        $connection = Redis::connection(config('webhook-shield.redis.connection', 'default'));
+        $cleanSource = self::sanitizeHashTag($envelope->source);
 
-        $idemKey = $this->buildIdempotencyKey($envelope->source, $envelope->idempotencyKey);
-        $streamKey = self::streamKeyFor($envelope->source);
-        $drainLockKey = self::drainLockKeyFor($envelope->source);
-
-        $resolvedTtl = $ttlSeconds ?? (int) config('webhook-shield.buffer.idempotency_ttl', 86400);
-        $maxStreamLength = (int) config('webhook-shield.buffer.max_stream_length', 100000);
-        $useQueueDrainer = config('webhook-shield.buffer.consumer', 'queue') === 'queue';
+        $idemKey = "{$this->prefix}:{{$cleanSource}}:idem:{$envelope->idempotencyKey}";
+        $streamKey = "{$this->prefix}:{{$cleanSource}}:stream";
+        $drainLockKey = "{$this->prefix}:{{$cleanSource}}:drain_lock";
 
         /** @var array{0: int, 1: string, 2: string|null, 3: int} $result */
         // @phpstan-ignore arguments.count
-        $result = $connection->eval(
+        $result = $this->connection()->eval(
             self::LUA_INGEST,
             // @phpstan-ignore argument.type
             3,
@@ -69,11 +106,15 @@ final readonly class RedisStreamIngestBuffer implements IngestBufferContract
             $idemKey,
             $streamKey,
             $drainLockKey,
-            $resolvedTtl,
+            $ttlSeconds ?? $this->defaultTtl,
             $envelope->eventId,
-            json_encode($envelope, JSON_THROW_ON_ERROR),
-            $maxStreamLength,
-            $useQueueDrainer ? '1' : '0',
+            $envelope->source,
+            $envelope->eventType,
+            $envelope->idempotencyKey,
+            json_encode($envelope->headers, JSON_THROW_ON_ERROR),
+            $envelope->payload,
+            $this->maxStreamLength,
+            $this->useQueueDrainer ? '1' : '0',
         );
 
         if ((int) $result[0] !== 1) {
@@ -82,8 +123,9 @@ final readonly class RedisStreamIngestBuffer implements IngestBufferContract
 
         if ((int) $result[3] === 1) {
             DrainWebhookStreamJob::dispatch($envelope->source)
-                ->onConnection(config('webhook-shield.queue.connection'))
-                ->onQueue(config('webhook-shield.queue.name', 'default'));
+                ->onConnection($this->queueConnection)
+                ->onQueue($this->queueName)
+                ->afterResponse();
         }
 
         return BufferIngestionResult::accepted(
@@ -93,36 +135,30 @@ final readonly class RedisStreamIngestBuffer implements IngestBufferContract
     }
 
     /**
-     * Generates the provider-sharded idempotency key.
-     */
-    private function buildIdempotencyKey(string $source, string $idempotencyKey): string
-    {
-        $prefix = config('webhook-shield.buffer.prefix', 'webhook-shield');
-        $cleanSource = self::sanitizeHashTag($source);
-
-        return "{$prefix}:{{$cleanSource}}:idem:{$idempotencyKey}";
-    }
-
-    /**
      * Generates the provider-sharded stream key for producers and consumers.
      */
-    public static function streamKeyFor(string $source): string
+    public static function streamKeyFor(string $source, ?string $prefix = null): string
     {
-        $prefix = config('webhook-shield.buffer.prefix', 'webhook-shield');
+        $resolvedPrefix = $prefix ?? (string) config('webhook-shield.buffer.prefix', 'webhook-shield');
         $cleanSource = self::sanitizeHashTag($source);
 
-        return "{$prefix}:{{$cleanSource}}:stream";
+        return "{$resolvedPrefix}:{{$cleanSource}}:stream";
     }
 
     /**
      * Generates the provider-sharded debounce lock key for queue-triggered draining.
      */
-    public static function drainLockKeyFor(string $source): string
+    public static function drainLockKeyFor(string $source, ?string $prefix = null): string
     {
-        $prefix = config('webhook-shield.buffer.prefix', 'webhook-shield');
+        $resolvedPrefix = $prefix ?? (string) config('webhook-shield.buffer.prefix', 'webhook-shield');
         $cleanSource = self::sanitizeHashTag($source);
 
-        return "{$prefix}:{{$cleanSource}}:drain_lock";
+        return "{$resolvedPrefix}:{{$cleanSource}}:drain_lock";
+    }
+
+    private function connection(): Connection
+    {
+        return Redis::connection($this->connectionName);
     }
 
     private static function sanitizeHashTag(string $source): string

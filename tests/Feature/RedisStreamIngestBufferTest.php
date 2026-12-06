@@ -74,7 +74,12 @@ test('ingests a new webhook event into the provider-sharded stream and sets an i
 
     $entry = reset($entries);
     expect($entry['event_id'])->toBe('uuid-1111-2222')
-        ->and(WebhookEnvelope::fromArray(json_decode($entry['envelope'], true)))->toEqual($envelope);
+        ->and($entry['source'])->toBe('stripe')
+        ->and($entry['event_type'])->toBe('payment_intent.succeeded')
+        ->and($entry['idempotency_key'])->toBe('evt_123')
+        ->and($entry['payload'])->toBe('{"amount":5000}')
+        ->and(json_decode($entry['headers'], true))->toBe($envelope->headers);
+
 });
 
 test('rejects duplicate events and returns the original event id without writing to the stream', function () {
@@ -244,6 +249,9 @@ test('dispatches a single debounced DrainWebhookStreamJob during a burst in queu
             payload: '{"i":'.$i.'}',
         ));
     }
+
+    // Flush ->afterResponse() callbacks just as Laravel's HTTP kernel does
+    app()->terminate();
 
     Queue::assertPushed(DrainWebhookStreamJob::class, 1);
     Queue::assertPushed(DrainWebhookStreamJob::class, fn (DrainWebhookStreamJob $job) => $job->source === 'stripe');
