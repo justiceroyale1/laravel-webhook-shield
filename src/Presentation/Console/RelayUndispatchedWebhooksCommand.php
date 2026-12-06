@@ -32,7 +32,7 @@ final class RelayUndispatchedWebhooksCommand extends Command
             ->orderBy('created_at')
             ->lazy(200)
             ->each(function (object $event) use ($dispatcher): void {
-                $dispatcher->dispatch((string) $event->id);
+                $dispatcher->dispatch((string) $event->id, (string) $event->source);
             });
 
         return self::SUCCESS;

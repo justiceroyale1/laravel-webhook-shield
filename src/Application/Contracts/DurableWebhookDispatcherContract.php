@@ -6,5 +6,5 @@ namespace WebhookShield\Application\Contracts;
 
 interface DurableWebhookDispatcherContract
 {
-    public function dispatch(string $eventId): void;
+    public function dispatch(string $eventId, string $source): void;
 }

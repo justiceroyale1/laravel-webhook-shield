@@ -85,7 +85,7 @@ function createProcessingEvent(string $idempotencyKey = 'event-1', EventStatus $
 
 function processEvent(WebhookEvent $event): ProcessWebhookJob
 {
-    $job = new ProcessWebhookJob($event->id);
+    $job = new ProcessWebhookJob($event->id, $event->source);
     app()->call([$job, 'handle']);
 
     return $job;

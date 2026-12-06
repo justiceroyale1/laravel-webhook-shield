@@ -9,7 +9,6 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
@@ -28,6 +27,7 @@ use WebhookShield\Domain\Events\WebhookAttemptFailed;
 use WebhookShield\Domain\Events\WebhookDeadLettered;
 use WebhookShield\Domain\Events\WebhookDelivered;
 use WebhookShield\Domain\Exceptions\NonRetryableWebhookException;
+use WebhookShield\Domain\UtcClock;
 use WebhookShield\Infrastructure\Cache\CacheKey;
 
 final class ProcessWebhookJob implements ShouldQueue
@@ -37,76 +37,68 @@ final class ProcessWebhookJob implements ShouldQueue
     use Queueable;
     use SerializesModels;
 
-    public function __construct(public readonly string $eventId) {}
+    public function __construct(
+        public readonly string $eventId,
+        public readonly string $source
+    ) {}
 
     public function handle(
         WebhookRepositoryContract $events,
         DeliveryAttemptRepositoryContract $attempts,
         ExceptionClassifier $classifier,
     ): void {
-        $event = $events->find($this->eventId);
+        if (! $this->applyRateLimit($this->source)) {
+            return;
+        }
+
+        $event = $events->claimForProcessing($this->eventId);
         if (! $event instanceof WebhookEvent) {
             return;
         }
 
-        if (! $event->status->isProcessingEligible()) {
-            return;
-        }
-
-        if (! $this->applyRateLimit($event)) {
-            return;
-        }
-
-        $lock = Cache::lock(CacheKey::Processing->forId($event->id), 30);
-        if (! $lock->get()) {
-            $releaseSeconds = max(1, (int) config('webhook-shield.concurrency_release_seconds', 5));
-            $this->release($releaseSeconds);
-
-            return;
-        }
+        $attempt = $this->newAttempt($event, EventStatus::Processing);
+        $startedAt = microtime(true);
 
         try {
-            if ($event->status->needsProcessingStart()) {
-                $event->startProcessing();
-                $events->save($event);
-            }
-
-            $attempt = $this->newAttempt($event, EventStatus::Processing);
-            $startedAt = microtime(true);
-
-            try {
-                $handler = $this->resolveHandler($event);
-                $handler->handle($event);
-                $this->markDelivered($event, $attempts, $attempt, $startedAt, $events);
-            } catch (Throwable $exception) {
-                $this->markFailed(
-                    $event,
-                    $attempts,
-                    $attempt,
-                    $startedAt,
-                    $events,
-                    $classifier,
-                    $exception,
-                );
-            }
-        } finally {
-            $lock->release();
+            $handler = $this->resolveHandler($event);
+            $handler->handle($event);
+            $this->markDelivered($event, $attempts, $attempt, $startedAt, $events);
+        } catch (Throwable $exception) {
+            $this->markFailed(
+                $event,
+                $attempts,
+                $attempt,
+                $startedAt,
+                $events,
+                $classifier,
+                $exception,
+            );
         }
     }
 
-    private function applyRateLimit(WebhookEvent $event): bool
+    public function tries(): int
     {
-        $expression = (string) config('webhook-shield.sources.'.$event->source.'.rate_limit', '120/minute');
-        $policy = RateLimitPolicy::parse($expression);
-        $key = CacheKey::ProcessingRate->forSource($event->source);
+        return max(1, (int) config("webhook-shield.sources.{$this->source}.max_attempts", 5));
+    }
 
-        if (RateLimiter::tooManyAttempts($key, $policy->limit)) {
+    private function applyRateLimit(string $source): bool
+    {
+        $expression = (string) config("webhook-shield.sources.{$source}.rate_limit", '120/minute');
+        $policy = RateLimitPolicy::parse($expression);
+        $key = CacheKey::ProcessingRate->forSource($source);
+
+        $executed = RateLimiter::attempt(
+            $key,
+            $policy->limit,
+            static fn (): true => true,
+            $policy->decaySeconds,
+        );
+
+        if (! $executed) {
             $this->release(RateLimiter::availableIn($key));
 
             return false;
         }
-
-        RateLimiter::hit($key, $policy->decaySeconds);
 
         return true;
     }
@@ -144,22 +136,27 @@ final class ProcessWebhookJob implements ShouldQueue
         float $startedAt,
         WebhookRepositoryContract $events,
     ): void {
-        $event->markDelivered();
+        $completedAt = UtcClock::now();
+        $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
 
-        DB::transaction(function () use ($event, $attempts, $attempt, $startedAt, $events): void {
+        $event->markDelivered($completedAt);
+
+        $deliveredAttempt = new DeliveryAttempt(
+            id: $attempt->id,
+            webhookEventId: $attempt->webhookEventId,
+            attemptNumber: $attempt->attemptNumber,
+            status: EventStatus::Delivered,
+            startedAt: $attempt->startedAt,
+            completedAt: $completedAt,
+            durationMs: $durationMs,
+            exceptionClass: null,
+            errorMessage: null,
+            responseMetadata: null,
+        );
+
+        DB::transaction(static function () use ($events, $event, $attempts, $deliveredAttempt): void {
             $events->save($event);
-            $attempts->save(new DeliveryAttempt(
-                id: $attempt->id,
-                webhookEventId: $attempt->webhookEventId,
-                attemptNumber: $attempt->attemptNumber,
-                status: EventStatus::Delivered,
-                startedAt: $attempt->startedAt,
-                completedAt: new \DateTimeImmutable,
-                durationMs: (int) round((microtime(true) - $startedAt) * 1000),
-                exceptionClass: null,
-                errorMessage: null,
-                responseMetadata: null,
-            ));
+            $attempts->save($deliveredAttempt);
         });
 
         Event::dispatch(new WebhookDelivered($event));
@@ -180,7 +177,11 @@ final class ProcessWebhookJob implements ShouldQueue
         $error = $exception->getMessage();
 
         if ($retryable && ! $exhausted) {
-            $policy = RetryPolicy::fromConfig(config('webhook-shield.backoff_seconds', [10, 60, 300, 1800, 7200]));
+            $policy = RetryPolicy::fromConfig(
+                config('webhook-shield.backoff_seconds', [5, 30, 120, 600, 1800]),
+                config('webhook-shield.backoff_jitter', 0.2),
+            );
+
             $delay = $policy->delayForAttempt($event->attempts);
             $event->markFailed($error, new \DateTimeImmutable('+'.$delay.' seconds'));
             $domainEvent = new WebhookAttemptFailed($event, $error);

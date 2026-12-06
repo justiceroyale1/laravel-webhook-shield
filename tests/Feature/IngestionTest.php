@@ -85,13 +85,19 @@ test('it rejects invalid and expired signatures', function () {
 
 test('it rejects unknown sources malformed payloads and missing idempotency keys', function () {
     config()->set('webhook-shield.sources.'.WebhookSource::GitHub->value.'.secret', 'github-secret');
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'stripe-secret');
+    config()->set('webhook-shield.strict_json_validation', true);
 
     // @phpstan-ignore method.notFound
     $unknown = $this->postJson('/webhook-shield/ingest/unknown', ['ok' => true]);
 
+    $timestamp = time();
+    $stripeSignature = 't='.$timestamp.',v1='.hash_hmac('sha256', $timestamp.'.not-json', 'stripe-secret');
+
     // @phpstan-ignore method.notFound
     $malformed = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
+        'HTTP_STRIPE_SIGNATURE' => $stripeSignature,
     ], 'not-json');
 
     // @phpstan-ignore method.notFound
@@ -110,7 +116,7 @@ test('it preserves the event when queue dispatch fails', function () {
 
     app()->bind(DurableWebhookDispatcherContract::class, fn (): DurableWebhookDispatcherContract => new class implements DurableWebhookDispatcherContract
     {
-        public function dispatch(string $eventId): void
+        public function dispatch(string $eventId, string $source): void
         {
             throw new RuntimeException('Simulated queue outage');
         }

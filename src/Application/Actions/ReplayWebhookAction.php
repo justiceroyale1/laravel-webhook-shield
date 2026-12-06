@@ -55,7 +55,7 @@ final readonly class ReplayWebhookAction
                     $editedBy === null ? null : (string) $editedBy,
                 );
             }
-            $this->dispatcher->dispatch($replayed->id);
+            $this->dispatcher->dispatch($replayed->id, $replayed->source);
 
             return $replayed;
         } finally {
