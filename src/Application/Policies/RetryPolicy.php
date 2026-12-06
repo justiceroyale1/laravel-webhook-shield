@@ -9,24 +9,39 @@ use InvalidArgumentException;
 final readonly class RetryPolicy
 {
     /** @param list<int> $backoffSeconds */
-    public function __construct(private array $backoffSeconds) {}
+    public function __construct(
+        private array $backoffSeconds,
+        private float $jitterPercent = 0.2,
+    ) {}
 
     public function delayForAttempt(int $attemptNumber): int
     {
         $index = max(0, $attemptNumber - 1);
-        if (isset($this->backoffSeconds[$index])) {
-            return $this->backoffSeconds[$index];
-        }
-
         $lastIndex = array_key_last($this->backoffSeconds);
 
-        return $lastIndex === null ? 10 : $this->backoffSeconds[$lastIndex];
+        $baseDelay = $this->backoffSeconds[$index]
+            ?? ($lastIndex === null ? 10 : $this->backoffSeconds[$lastIndex]);
+
+        if ($baseDelay <= 0 || $this->jitterPercent <= 0.0) {
+            return 0;
+        }
+
+        $spread = (int) round($baseDelay * $this->jitterPercent);
+        if ($spread <= 0) {
+            return $baseDelay;
+        }
+
+        return max(1, $baseDelay + random_int(-$spread, $spread));
     }
 
-    public static function fromConfig(mixed $configured): self
+    public static function fromConfig(mixed $configured, float $jitterPercent = 0.2): self
     {
         if (! is_array($configured) || $configured === []) {
             throw new InvalidArgumentException('webhook-shield.backoff_seconds must be a non-empty array.');
+        }
+
+        if ($jitterPercent < 0.0 || $jitterPercent > 1.0) {
+            throw new InvalidArgumentException('Jitter percent must be between 0.0 and 1.0.');
         }
 
         $backoff = [];
@@ -43,6 +58,6 @@ final readonly class RetryPolicy
             $backoff[] = $value;
         }
 
-        return new self($backoff);
+        return new self($backoff, $jitterPercent);
     }
 }
