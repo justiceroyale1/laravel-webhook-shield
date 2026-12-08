@@ -34,7 +34,7 @@ jobs:
         with:
           php-version: ${{ matrix.php }}
           extensions: redis # Ensures phpredis is always enabled
-          coverage: none
+          coverage: ${{ matrix.php == '8.4' && matrix.laravel == '12.*' && 'pcov' || 'none' }}
 
       - name: Select Laravel version
         run: composer require "illuminate/contracts:${{ matrix.laravel }}" "illuminate/support:${{ matrix.laravel }}" --no-interaction --no-update
@@ -55,12 +55,29 @@ jobs:
         run: composer validate --strict
 
       # 2. Pass Redis connection variables to Laravel/Pest
+      - name: Pest tests with coverage
+        if: matrix.php == '8.4' && matrix.laravel == '12.*'
+        env:
+          REDIS_CLIENT: phpredis
+          REDIS_HOST: 127.0.0.1
+          REDIS_PORT: 6379
+        run: ./vendor/bin/pest --coverage-clover=coverage.xml
+
       - name: Pest tests
+        if: matrix.php != '8.4' || matrix.laravel != '12.*'
         env:
           REDIS_CLIENT: phpredis
           REDIS_HOST: 127.0.0.1
           REDIS_PORT: 6379
         run: ./vendor/bin/pest
+
+      - name: Upload coverage to Codecov
+        if: matrix.php == '8.4' && matrix.laravel == '12.*'
+        uses: codecov/codecov-action@v5
+        with:
+          files: ./coverage.xml
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: true
 
       - name: PHPStan
         run: ./vendor/bin/phpstan analyse

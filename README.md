@@ -1,8 +1,11 @@
 # Laravel Webhook Shield
 
-[![Latest Version on Packagist](https://shields.io)](https://packagist.org)
-[![GitHub Tests Action Status](https://shields.io)](https://github.com)
-[![License](https://shields.io)](LICENSE)
+[![Latest Version](https://img.shields.io/packagist/v/justiceroyale1/laravel-webhook-shield.svg?style=flat-square)](https://packagist.org/packages/justiceroyale1/laravel-webhook-shield)
+[![PHP Version](https://img.shields.io/packagist/php-v/justiceroyale1/laravel-webhook-shield.svg?style=flat-square)](https://packagist.org/packages/justiceroyale1/laravel-webhook-shield)
+[![Laravel](https://img.shields.io/badge/Laravel-12%20%7C%2013-FF2D20?logo=laravel&logoColor=white&style=flat-square)](https://laravel.com)
+[![License](https://img.shields.io/packagist/l/justiceroyale1/laravel-webhook-shield.svg?style=flat-square)](https://github.com/justiceroyale1/laravel-webhook-shield/blob/main/LICENSE.md)
+[![Tests](https://github.com/justiceroyale1/laravel-webhook-shield/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/justiceroyale1/laravel-webhook-shield/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/justiceroyale1/laravel-webhook-shield/branch/main/graph/badge.svg)](https://codecov.io/gh/justiceroyale1/laravel-webhook-shield)
 
 Self-hosted webhook ingestion, Redis Stream buffering, transactional outbox relay, retries, and delivery monitoring for Laravel.
 
