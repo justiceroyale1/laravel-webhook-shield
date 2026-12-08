@@ -2,5 +2,7 @@ vendor/
 node_modules/
 .phpunit.cache/
 coverage/
+coverage-report/
+coverage.xml
 *.log
 .env

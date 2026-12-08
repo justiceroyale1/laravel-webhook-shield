@@ -6,9 +6,12 @@ namespace WebhookShield\Infrastructure\Verifiers;
 
 use WebhookShield\Application\Contracts\SignatureVerifierContract;
 use WebhookShield\Domain\ValueObjects\WebhookHeader;
+use WebhookShield\Infrastructure\Verifiers\Concerns\ResolvesHeader;
 
 final readonly class GitHubSignatureVerifier implements SignatureVerifierContract
 {
+    use ResolvesHeader;
+
     public function verify(string $payload, array $headers, string $secret): bool
     {
         $header = $this->header($headers, strtolower(WebhookHeader::GitHubSignature->value));
@@ -22,17 +25,5 @@ final readonly class GitHubSignatureVerifier implements SignatureVerifierContrac
         }
 
         return hash_equals(hash_hmac('sha256', $payload, $secret), strtolower($signature));
-    }
-
-    /** @param array<string,string|list<string>|null> $headers */
-    private function header(array $headers, string $name): ?string
-    {
-        foreach ($headers as $key => $value) {
-            if (strcasecmp((string) $key, $name) === 0) {
-                return is_string($value) ? $value : (is_array($value) ? ($value[0] ?? null) : null);
-            }
-        }
-
-        return null;
     }
 }

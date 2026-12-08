@@ -6,9 +6,12 @@ namespace WebhookShield\Infrastructure\Verifiers;
 
 use WebhookShield\Application\Contracts\SignatureVerifierContract;
 use WebhookShield\Domain\ValueObjects\WebhookHeader;
+use WebhookShield\Infrastructure\Verifiers\Concerns\ResolvesHeader;
 
 final readonly class StripeSignatureVerifier implements SignatureVerifierContract
 {
+    use ResolvesHeader;
+
     public function __construct(private int $timestampTolerance = 300) {}
 
     public function verify(string $payload, array $headers, string $secret): bool
@@ -42,17 +45,5 @@ final readonly class StripeSignatureVerifier implements SignatureVerifierContrac
         }
 
         return false;
-    }
-
-    /** @param array<string,string|list<string>|null> $headers */
-    private function header(array $headers, string $name): ?string
-    {
-        foreach ($headers as $key => $value) {
-            if (strcasecmp((string) $key, $name) === 0) {
-                return is_string($value) ? $value : (is_array($value) ? ($value[0] ?? null) : null);
-            }
-        }
-
-        return null;
     }
 }
