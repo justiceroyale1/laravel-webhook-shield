@@ -133,18 +133,19 @@ WEBHOOK_SHIELD_CONCURRENCY_RELEASE_SECONDS=5
 
 ### Ingestion Endpoints
 
-### Ingestion Endpoints
-
 Point your external providers to Webhook Shield's ingestion path (route name `webhook-shield.ingest`):
 
-    POST /webhook-shield/ingest/{source}
+```http
+POST /webhook-shield/ingest/{source}
+```
 
 For example, using the default configured sources on your domain:
 
-    POST /webhook-shield/ingest/stripe
-    POST /webhook-shield/ingest/github
-    POST /webhook-shield/ingest/shopify
-
+```http
+POST /webhook-shield/ingest/stripe
+POST /webhook-shield/ingest/github
+POST /webhook-shield/ingest/shopify
+```
 
 ### Writing a Webhook Handler
 
@@ -162,7 +163,7 @@ use WebhookShield\Domain\Entities\WebhookEvent;
 
 class HandleStripeWebhook implements WebhookHandlerContract
 {
-    public function handle(WebhookEvent \$event): void
+    public function handle(WebhookEvent $event): void
     {
         // Process the verified WebhookEvent...
     }
@@ -173,14 +174,13 @@ class HandleStripeWebhook implements WebhookHandlerContract
 
 Webhook Shield supports **Stripe**, **GitHub**, and **Shopify** out of the box. To add support for other providers (such as Paystack, Flutterwave, or Paddle), implement `WebhookShield\Application\Contracts\SignatureVerifierContract` and register it under `sources` in `config/webhook-shield.php`.
 
-See the [Custom Signature Verifiers Guide](https://github.com/justiceroyale1/laravel-webhook-shield/docs/custom-verifiers.md) for a complete implementation walkthrough.
+See the [Custom Signature Verifiers Guide](https://github.com/justiceroyale1/laravel-webhook-shield/blob/main/docs/custom-verifiers.md) for a complete implementation walkthrough.
 
 ### Custom Idempotency Extractors
 
 Out of the box, `SourceIdempotencyKeyExtractor` extracts deduplication keys for **Stripe**, **GitHub**, and **Shopify**. To extract event IDs from custom headers or payload fields for other providers, implement `WebhookShield\Application\Contracts\IdempotencyKeyExtractorContract` and register it under `sources.{source}.idempotency_extractor`.
 
-See the [Custom Idempotency Extractors Guide](https://github.com/justiceroyale1/laravel-webhook-shield/docs/custom-idempotency-extractors.md) for a complete example.
-
+See the [Custom Idempotency Extractors Guide](https://github.com/justiceroyale1/laravel-webhook-shield/blob/main/docs/custom-idempotency-extractors.md) for a complete example.
 
 ### Monitoring Dashboard & Authorization
 
@@ -229,6 +229,18 @@ php artisan webhook-shield:stats
 
 - **Ingestion Endpoint:** Verifies signatures, validates JSON (when `strict_json_validation` is enabled), deduplicates via idempotency keys, buffers the payload, and immediately returns `202 Accepted`.
 - **Processing Rate Limits:** Values like `10000/minute` apply strictly to downstream handler jobs, never the HTTP ingestion endpoint. Traffic bursts are safely absorbed in Redis Streams or the SQL outbox and smoothed out without losing accepted events.
+
+## Benchmarks & Performance
+
+Webhook Shield has a dedicated benchmark suite for evaluating its performance, resource consumption, and behaviour under constrained infrastructure.
+
+The benchmark project examines how Webhook Shield operates on a modest **2 vCPU / 4 GB RAM** environment, providing a practical reference for teams deploying webhook infrastructure on budget VPS instances.
+
+It documents the benchmark methodology, test scenarios, and performance results to help you assess the package's operational characteristics beyond what unit tests can tell you.
+
+**Explore the benchmark suite:** [justiceroyale1/webhook-shield-benchmark](https://github.com/justiceroyale1/webhook-shield-benchmark)
+
+> Benchmark results are specific to the tested environment. Actual performance will vary depending on hardware, PHP configuration, database, Redis configuration, queue workers, and workload.
 
 ## Development & Testing
 
