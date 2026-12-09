@@ -143,7 +143,7 @@ final readonly class EloquentWebhookRepository implements WebhookRepositoryContr
                 dispatched_at = COALESCE(dispatched_at, ?),
                 updated_at = ?
             WHERE id = ?
-            AND status IN (" . implode(',', array_fill(0, count($statuses), '?')) . ')',
+            AND status IN (".implode(',', array_fill(0, count($statuses), '?')).')',
             [
                 EventStatus::Processing->value,
                 $now,

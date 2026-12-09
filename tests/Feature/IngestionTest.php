@@ -17,7 +17,7 @@ use WebhookShield\Tests\Support\ThrowingIdempotencyKeyExtractor;
 use function Pest\Laravel\artisan;
 
 beforeEach(function () {
-    
+
     artisan('migrate', ['--database' => 'sqlite']);
 
     config()->set('webhook-shield.buffer.driver', 'database');
@@ -51,7 +51,6 @@ test('it accepts a valid stripe webhook and persists its raw payload', function 
     $payload = '{"id":"evt_ingest_1","type":"invoice.paid"}';
     $request = stripeRequestPayload($payload);
 
-    
     $response = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_STRIPE_SIGNATURE' => $request['headers'][WebhookHeader::StripeSignature->value],
@@ -72,14 +71,13 @@ test('it rejects invalid and expired signatures', function () {
     config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
     $payload = '{"id":"evt_invalid","type":"invoice.paid"}';
 
-    
     $invalid = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_STRIPE_SIGNATURE' => 't='.time().',v1=bad',
     ], $payload);
 
     $expiredTimestamp = time() - 301;
-    
+
     $expired = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_STRIPE_SIGNATURE' => 't='.$expiredTimestamp.',v1='.hash_hmac('sha256', $expiredTimestamp.'.'.$payload, 'whsec_test'),
@@ -95,19 +93,16 @@ test('it rejects unknown sources malformed payloads and missing idempotency keys
     config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'stripe-secret');
     config()->set('webhook-shield.strict_json_validation', true);
 
-    
     $unknown = $this->postJson('/webhook-shield/ingest/unknown', ['ok' => true]);
 
     $timestamp = time();
     $stripeSignature = 't='.$timestamp.',v1='.hash_hmac('sha256', $timestamp.'.not-json', 'stripe-secret');
 
-    
     $malformed = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_STRIPE_SIGNATURE' => $stripeSignature,
     ], 'not-json');
 
-    
     $github = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::GitHub->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', '{}', 'github-secret'),
@@ -132,7 +127,6 @@ test('it preserves the event when queue dispatch fails', function () {
     $payload = '{"id":"evt_queue_failure","type":"invoice.paid"}';
     $request = stripeRequestPayload($payload);
 
-    
     $response = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_STRIPE_SIGNATURE' => $request['headers'][WebhookHeader::StripeSignature->value],
@@ -155,12 +149,11 @@ test('it returns duplicate for repeated requests and dispatches once', function 
     $payload = '{"id":"evt_duplicate","type":"invoice.paid"}';
     $request = stripeRequestPayload($payload);
 
-    
     $first = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_STRIPE_SIGNATURE' => $request['headers'][WebhookHeader::StripeSignature->value],
     ], $payload);
-    
+
     $second = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_STRIPE_SIGNATURE' => $request['headers'][WebhookHeader::StripeSignature->value],
@@ -178,7 +171,7 @@ test('it verifies github and shopify webhooks', function () {
     config()->set('webhook-shield.sources.'.WebhookSource::Shopify->value.'.secret', 'shopify-secret');
 
     $githubPayload = '{"id":"github-id"}';
-    
+
     $github = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::GitHub->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $githubPayload, 'github-secret'),
@@ -187,7 +180,7 @@ test('it verifies github and shopify webhooks', function () {
     ], $githubPayload);
 
     $shopifyPayload = '{"id":"shopify-id","topic":"orders/create"}';
-    
+
     $shopify = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Shopify->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_X_SHOPIFY_HMAC_SHA256' => base64_encode(hash_hmac('sha256', $shopifyPayload, 'shopify-secret', true)),
@@ -200,7 +193,7 @@ test('it verifies github and shopify webhooks', function () {
 });
 
 test('it rejects empty webhook payloads', function () {
-    config()->set('webhook-shield.sources.' . WebhookSource::Stripe->value . '.secret', 'whsec_test');
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
 
     $payload = '';
     $request = stripeRequestPayload($payload);
@@ -218,8 +211,6 @@ test('it rejects empty webhook payloads', function () {
 
     Queue::assertNothingPushed();
 });
-
-
 
 dataset('invalid verifier configurations', [
     'missing verifier' => [
@@ -288,7 +279,7 @@ test('it rejects a webhook when the signing secret is not configured', function 
 });
 
 test('it returns a temporary failure when the idempotency extractor cannot be resolved', function () {
-    config()->set('webhook-shield.sources.' . WebhookSource::Stripe->value . '.secret', 'whsec_test');
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
     config()->set(
         'webhook-shield.sources.'.WebhookSource::Stripe->value.'.idempotency_extractor',
         'WebhookShield\\Tests\\MissingIdempotencyExtractor',
@@ -318,7 +309,7 @@ test('it returns a temporary failure when the idempotency extractor cannot be re
 });
 
 test('it returns a malformed response when the idempotency key cannot be extracted', function () {
-    config()->set('webhook-shield.sources.' . WebhookSource::Stripe->value . '.secret', 'whsec_test');
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
     config()->set(
         'webhook-shield.sources.'.WebhookSource::Stripe->value.'.idempotency_extractor',
         NullIdempotencyKeyExtractor::class,
@@ -348,7 +339,7 @@ test('it returns a malformed response when the idempotency key cannot be extract
 });
 
 test('it returns a temporary failure when an exception occurs during ingestion', function () {
-    config()->set('webhook-shield.sources.' . WebhookSource::Stripe->value . '.secret', 'whsec_test');
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
     config()->set(
         'webhook-shield.sources.'.WebhookSource::Stripe->value.'.idempotency_extractor',
         ThrowingIdempotencyKeyExtractor::class,
@@ -378,7 +369,7 @@ test('it returns a temporary failure when an exception occurs during ingestion',
 });
 
 test('it returns a duplicate response when the Redis buffer rejects an already ingested event', function () {
-    config()->set('webhook-shield.sources.' . WebhookSource::Stripe->value . '.secret', 'whsec_test');    
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
     config()->set('webhook-shield.buffer.driver', 'redis');
 
     $eventId = 'evt_'.Str::uuid7();
@@ -427,7 +418,7 @@ test('it returns a duplicate response when the Redis buffer rejects an already i
 })->group('redis');
 
 test('it uses the default idempotency extractor when none is configured', function () {
-    config()->set('webhook-shield.sources.' . WebhookSource::Stripe->value . '.secret', 'whsec_test');
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
     config()->set(
         'webhook-shield.sources.'.WebhookSource::Stripe->value.'.idempotency_extractor',
         null,
@@ -454,12 +445,12 @@ test('it uses the default idempotency extractor when none is configured', functi
 });
 
 test('it returns temporary failure when the configured idempotency extractor is invalid', function () {
-    config()->set('webhook-shield.sources.' . WebhookSource::Stripe->value . '.secret', 'whsec_test');
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
 
     $extractorClass = 'Tests\\Fixtures\\InvalidIdempotencyExtractor';
 
     // Make the Laravel container resolve the configured class to an invalid object.
-    app()->bind($extractorClass, fn () => new stdClass());
+    app()->bind($extractorClass, fn () => new stdClass);
 
     config([
         'webhook-shield.sources.stripe.idempotency_extractor' => $extractorClass,

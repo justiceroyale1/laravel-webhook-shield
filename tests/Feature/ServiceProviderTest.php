@@ -30,13 +30,13 @@ test('the package configuration can be published', function () {
         ->not->toBeEmpty();
 });
 
-test('the package registers the viewWebhookShield gate', function(){
+test('the package registers the viewWebhookShield gate', function () {
     expect(Gate::has('viewWebhookShield'))->toBeTrue();
 });
 
-test('the viewWebhookShield gate allows access in local environment', function(){
+test('the viewWebhookShield gate allows access in local environment', function () {
     app()['env'] = 'local';
-    
+
     expect(Gate::allows('viewWebhookShield'))->toBeTrue();
 });
 
