@@ -39,9 +39,8 @@ jobs:
       - name: Select Laravel version
         run: composer require "illuminate/contracts:${{ matrix.laravel }}" "illuminate/support:${{ matrix.laravel }}" --no-interaction --no-update
 
-
-      - name: Install Composer dependencies
-        run: composer install --prefer-dist --no-interaction --no-progress
+      - name: Update and install Composer dependencies
+        run: composer update --with-all-dependencies --prefer-dist --no-interaction --no-progress
 
       - uses: actions/setup-node@v4
         with:
