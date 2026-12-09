@@ -27,9 +27,10 @@ use WebhookShield\Domain\ValueObjects\WebhookSource;
 use WebhookShield\Infrastructure\Cache\CacheKey;
 use WebhookShield\Infrastructure\Queue\ProcessWebhookJob;
 
+use function Pest\Laravel\artisan;
+
 beforeEach(function () {
-    // @phpstan-ignore method.notFound
-    $this->artisan('migrate', ['--database' => 'sqlite'])->run();
+    artisan('migrate', ['--database' => 'sqlite']);
     Cache::flush();
     RateLimiter::clear(CacheKey::ProcessingRate->forSource(WebhookSource::Stripe->value));
     RateLimiter::clear(CacheKey::BulkReplay->value);

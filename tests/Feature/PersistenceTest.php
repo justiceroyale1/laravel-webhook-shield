@@ -18,9 +18,10 @@ use WebhookShield\Domain\ValueObjects\WebhookHeader;
 use WebhookShield\Domain\ValueObjects\WebhookHeaders;
 use WebhookShield\Domain\ValueObjects\WebhookSource;
 
+use function Pest\Laravel\artisan;
+
 beforeEach(function () {
-    // @phpstan-ignore method.notFound
-    $this->artisan('migrate', ['--database' => 'sqlite'])->run();
+    artisan('migrate', ['--database' => 'sqlite']);
 });
 
 test('creates webhook persistence tables and required indexes', function () {

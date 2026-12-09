@@ -14,14 +14,14 @@ use WebhookShield\Domain\ValueObjects\WebhookHeaders;
 use WebhookShield\Domain\ValueObjects\WebhookSource;
 
 use function Pest\Laravel\actingAs;
+use function Pest\Laravel\artisan;
 use function Pest\Laravel\withExceptionHandling;
 use function Pest\Laravel\withMiddleware;
 
 $originalEnv = null;
 
 beforeEach(function () use (&$originalEnv): void {
-    // @phpstan-ignore method.notFound
-    $this->artisan('migrate', ['--database' => 'sqlite'])->run();
+    artisan('migrate', ['--database' => 'sqlite']);
 
     // Laravel disables CSRF middleware during tests by default.
     // Re-enable it explicitly so we get real 419 responses when tokens are missing.
@@ -49,7 +49,6 @@ test('accepts unauthenticated POST requests without a CSRF token on the ingestio
     $payload = '{"id":"evt_ingest_1","type":"invoice.paid"}';
     $request = stripeRequestPayload($payload);
 
-    // @phpstan-ignore method.notFound
     $response = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
         'CONTENT_TYPE' => 'application/json',
         'HTTP_STRIPE_SIGNATURE' => $request['headers'][WebhookHeader::StripeSignature->value],

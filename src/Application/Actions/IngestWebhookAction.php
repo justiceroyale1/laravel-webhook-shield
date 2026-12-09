@@ -62,7 +62,6 @@ final readonly class IngestWebhookAction
             }
 
             // 3. Signature verification BEFORE JSON decoding
-            // Note: Keep passing raw $headers array if SignatureVerifierContract expects array
             $stage = IngestionStage::VerifierResolution;
             $verifier = $this->resolveVerifier($source, $sourceConfig);
             if ($verifier === null) {
@@ -100,6 +99,8 @@ final readonly class IngestWebhookAction
             $stage = IngestionStage::ExtractorResolution;
             $extractor = $this->resolveExtractor($source, $sourceConfig);
             if ($extractor === null) {
+                $this->logFailure($stage, $source, null, new RuntimeException('Invalid idempotency key extractor.'));
+
                 return IngestionResult::temporaryFailure();
             }
 

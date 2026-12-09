@@ -133,16 +133,25 @@ final readonly class EloquentWebhookRepository implements WebhookRepositoryContr
     public function claimForProcessing(string $eventId): ?WebhookEvent
     {
         $now = DatabaseTimestamp::nowString();
+        $statuses = EventStatus::claimableValues();
 
-        $affected = DB::table($this->table)
-            ->where('id', $eventId)
-            ->whereIn('status', EventStatus::claimableValues()) // your isProcessingEligible() statuses
-            ->update([
-                'status' => EventStatus::Processing->value,
-                'attempts' => DB::raw('attempts + 1'),
-                'dispatched_at' => DB::raw("COALESCE(dispatched_at, '{$now}')"),
-                'updated_at' => $now,
-            ]);
+        $affected = DB::update(
+            "UPDATE {$this->table}
+            SET
+                status = ?,
+                attempts = attempts + 1,
+                dispatched_at = COALESCE(dispatched_at, ?),
+                updated_at = ?
+            WHERE id = ?
+            AND status IN (" . implode(',', array_fill(0, count($statuses), '?')) . ')',
+            [
+                EventStatus::Processing->value,
+                $now,
+                $now,
+                $eventId,
+                ...$statuses,
+            ],
+        );
 
         // If 0 rows updated, the event doesn't exist, is already delivered,
         // or another worker already claimed it atomically!

@@ -7,7 +7,6 @@ namespace WebhookShield;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
-use WebhookShield\Application\Contracts\AtomicIngestionLockContract;
 use WebhookShield\Application\Contracts\DashboardQueryContract;
 use WebhookShield\Application\Contracts\DeliveryAttemptRepositoryContract;
 use WebhookShield\Application\Contracts\DurableWebhookDispatcherContract;
@@ -18,7 +17,6 @@ use WebhookShield\Application\Contracts\ReplayOperationContract;
 use WebhookShield\Application\Contracts\ReplayPayloadAuditContract;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
 use WebhookShield\Infrastructure\Buffer\RedisStreamIngestBuffer;
-use WebhookShield\Infrastructure\Cache\AtomicIngestionLock;
 use WebhookShield\Infrastructure\Database\Repositories\DomainMapper;
 use WebhookShield\Infrastructure\Database\Repositories\EloquentDashboardQuery;
 use WebhookShield\Infrastructure\Database\Repositories\EloquentDeliveryAttemptRepository;
@@ -48,11 +46,6 @@ class WebhookShieldServiceProvider extends ServiceProvider
         $this->app->bind(ReplayOperationContract::class, EloquentReplayOperation::class);
         $this->app->bind(ReplayPayloadAuditContract::class, EloquentReplayPayloadAudit::class);
         $this->app->bind(IdempotencyKeyExtractorContract::class, SourceIdempotencyKeyExtractor::class);
-        $this->app->bind(AtomicIngestionLockContract::class, function (): AtomicIngestionLock {
-            $ttl = (int) config('webhook-shield.lock_ttl_seconds', 10);
-
-            return new AtomicIngestionLock(max(1, $ttl));
-        });
         $this->app->bind(DurableWebhookDispatcherContract::class, DurableWebhookDispatcher::class);
         $this->app->bind(IngestBufferContract::class, RedisStreamIngestBuffer::class);
     }

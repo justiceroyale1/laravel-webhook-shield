@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Foundation\Application;
+use Illuminate\Support\Facades\Gate;
 use WebhookShield\WebhookShieldServiceProvider;
 
 test('the package service provider is registered', function () {
@@ -27,4 +28,20 @@ test('the package configuration can be published', function () {
 
     expect($provider->pathsToPublish(WebhookShieldServiceProvider::class, 'webhook-shield-config'))
         ->not->toBeEmpty();
+});
+
+test('the package registers the viewWebhookShield gate', function(){
+    expect(Gate::has('viewWebhookShield'))->toBeTrue();
+});
+
+test('the viewWebhookShield gate allows access in local environment', function(){
+    app()['env'] = 'local';
+    
+    expect(Gate::allows('viewWebhookShield'))->toBeTrue();
+});
+
+test('the viewWebhookShield gate denies access outside local environment', function () {
+    app()['env'] = 'staging';
+
+    expect(Gate::allows('viewWebhookShield'))->toBeFalse();
 });
