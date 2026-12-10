@@ -62,14 +62,14 @@ describe('RateLimitPolicy', function () {
         'Webhook rate limit must be at least 1.'
     );
 
-    test('provides the invalid expression in the exception message', function () {
+    test('provides the unsupported unit in the exception message', function () {
         RateLimitPolicy::parse('10/day');
     })->throws(
         InvalidArgumentException::class,
-        'Invalid webhook rate limit expression: [10/day].'
+        'Unsupported webhook rate limit unit: [day].'
     );
 
-    it('rejects rate limits exceeding the maximum supported integer', function (string $expression) {
+    test('rejects rate limits exceeding the maximum supported integer', function (string $expression) {
         RateLimitPolicy::parse($expression);
     })->with([
         'integer overflow' => [
@@ -83,10 +83,17 @@ describe('RateLimitPolicy', function () {
         'Webhook rate limit exceeds the maximum supported integer.'
     );
 
-    it('accepts the maximum supported integer as a rate limit', function () {
+    test('accepts the maximum supported integer as a rate limit', function () {
         $policy = RateLimitPolicy::parse(PHP_INT_MAX.'/minute');
 
         expect($policy->limit)->toBe(PHP_INT_MAX)
             ->and($policy->decaySeconds)->toBe(60);
     });
+
+    test('provides the invalid expression in the exception message', function () {
+        RateLimitPolicy::parse('10 minute');
+    })->throws(
+        InvalidArgumentException::class,
+        'Invalid webhook rate limit expression: [10 minute].'
+    );
 });

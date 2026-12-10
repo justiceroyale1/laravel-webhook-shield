@@ -3,32 +3,32 @@
 use WebhookShield\Application\Policies\RetryPolicy;
 
 describe('fromConfig', function () {
-    it('creates a retry policy from integer backoff values', function () {
+    test('creates a retry policy from integer backoff values', function () {
         $policy = RetryPolicy::fromConfig([10, 30, 60]);
 
         expect($policy)->toBeInstanceOf(RetryPolicy::class);
     });
 
-    it('accepts numeric strings as backoff values', function () {
+    test('accepts numeric strings as backoff values', function () {
         $policy = RetryPolicy::fromConfig(['10', '30', '60']);
 
         expect($policy)->toBeInstanceOf(RetryPolicy::class);
     });
 
-    it('accepts zero as a backoff value', function () {
+    test('accepts zero as a backoff value', function () {
         $policy = RetryPolicy::fromConfig([0, 10, 30], 0.0);
 
         expect($policy->delayForAttempt(1))->toBe(0);
     });
 
-    it('rejects an empty configuration', function () {
+    test('rejects an empty configuration', function () {
         RetryPolicy::fromConfig([]);
     })->throws(
         InvalidArgumentException::class,
         'webhook-shield.backoff_seconds must be a non-empty array.'
     );
 
-    it('rejects non-array configuration', function (mixed $configured) {
+    test('rejects non-array configuration', function (mixed $configured) {
         RetryPolicy::fromConfig($configured);
     })->with([
         'null' => [null],
@@ -40,7 +40,7 @@ describe('fromConfig', function () {
         'webhook-shield.backoff_seconds must be a non-empty array.'
     );
 
-    it('rejects invalid backoff values', function (mixed $delay) {
+    test('rejects invalid backoff values', function (mixed $delay) {
         RetryPolicy::fromConfig([$delay]);
     })->with([
         'negative integer' => [-10],
@@ -55,21 +55,21 @@ describe('fromConfig', function () {
         'Backoff values must be non-negative integers.'
     );
 
-    it('rejects jitter percentages below zero', function () {
+    test('rejects jitter percentages below zero', function () {
         RetryPolicy::fromConfig([10, 20], -0.1);
     })->throws(
         InvalidArgumentException::class,
         'Jitter percent must be between 0.0 and 1.0.'
     );
 
-    it('rejects jitter percentages above one', function () {
+    test('rejects jitter percentages above one', function () {
         RetryPolicy::fromConfig([10, 20], 1.1);
     })->throws(
         InvalidArgumentException::class,
         'Jitter percent must be between 0.0 and 1.0.'
     );
 
-    it('rejects backoff values exceeding the maximum supported integer', function (string $delay) {
+    test('rejects backoff values exceeding the maximum supported integer', function (string $delay) {
         RetryPolicy::fromConfig([$delay]);
     })->with([
         'integer overflow' => [
@@ -83,7 +83,7 @@ describe('fromConfig', function () {
         'Backoff value exceeds the maximum supported integer.'
     );
 
-    it('accepts the maximum supported integer as a backoff value', function () {
+    test('accepts the maximum supported integer as a backoff value', function () {
         $policy = RetryPolicy::fromConfig([PHP_INT_MAX], 0.0);
 
         expect($policy->delayForAttempt(1))->toBe(PHP_INT_MAX);
@@ -92,7 +92,7 @@ describe('fromConfig', function () {
 });
 
 describe('delayForAttempt', function () {
-    it('returns the configured delay for each attempt', function (
+    test('returns the configured delay for each attempt', function (
         int $attempt,
         int $expectedDelay
     ) {
@@ -105,7 +105,7 @@ describe('delayForAttempt', function () {
         'third attempt' => [3, 60],
     ]);
 
-    it('reuses the last configured delay for subsequent attempts', function () {
+    test('reuses the last configured delay for subsequent attempts', function () {
         $policy = RetryPolicy::fromConfig([10, 30, 60], 0.0);
 
         expect($policy->delayForAttempt(4))->toBe(60)
@@ -113,21 +113,21 @@ describe('delayForAttempt', function () {
             ->and($policy->delayForAttempt(10))->toBe(60);
     });
 
-    it('uses the first configured delay for zero or negative attempt numbers', function () {
+    test('uses the first configured delay for zero or negative attempt numbers', function () {
         $policy = RetryPolicy::fromConfig([10, 30, 60], 0.0);
 
         expect($policy->delayForAttempt(0))->toBe(10)
             ->and($policy->delayForAttempt(-1))->toBe(10);
     });
 
-    it('returns zero for a zero backoff delay', function () {
+    test('returns zero for a zero backoff delay', function () {
         $policy = RetryPolicy::fromConfig([0, 30], 0.0);
 
         expect($policy->delayForAttempt(1))->toBe(0)
             ->and($policy->delayForAttempt(2))->toBe(30);
     });
 
-    it('returns the configured delay when jitter is disabled', function () {
+    test('returns the configured delay when jitter is disabled', function () {
         $policy = RetryPolicy::fromConfig([10, 30, 60], 0.0);
 
         expect($policy->delayForAttempt(1))->toBe(10)
@@ -137,7 +137,7 @@ describe('delayForAttempt', function () {
 });
 
 describe('jitter', function () {
-    it('keeps the delay within the configured jitter range', function () {
+    test('keeps the delay within the configured jitter range', function () {
         $policy = RetryPolicy::fromConfig([100], 0.2);
 
         foreach (range(1, 100) as $attempt) {
@@ -148,7 +148,7 @@ describe('jitter', function () {
         }
     });
 
-    it('never returns a delay below one second for positive backoff', function () {
+    test('never returns a delay below one second for positive backoff', function () {
         $policy = RetryPolicy::fromConfig([1], 1.0);
 
         foreach (range(1, 100) as $attempt) {
@@ -157,7 +157,7 @@ describe('jitter', function () {
         }
     });
 
-    it('returns the base delay when the calculated jitter spread is zero', function () {
+    test('returns the base delay when the calculated jitter spread is zero', function () {
         $policy = RetryPolicy::fromConfig([1], 0.2);
 
         expect($policy->delayForAttempt(1))->toBe(1);
