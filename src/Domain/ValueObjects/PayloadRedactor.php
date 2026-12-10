@@ -37,9 +37,15 @@ final readonly class PayloadRedactor
 
         foreach ($value as $key => $child) {
             $keyText = strtolower((string) $key);
+            $sensitive = false;
 
-            $sensitive = collect(self::SENSITIVE_KEYS)
-                ->contains(fn (string $sensitiveKey) => str_contains($keyText, $sensitiveKey));
+            foreach (self::SENSITIVE_KEYS as $sensitiveKey) {
+                if (str_contains($keyText, $sensitiveKey)) {
+                    $sensitive = true;
+
+                    break;
+                }
+            }
 
             $redacted[$key] = $sensitive
                 ? '[REDACTED]'

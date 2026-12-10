@@ -10,8 +10,6 @@ use DateTimeZone;
 
 final readonly class UtcClock
 {
-    private function __construct() {}
-
     public static function now(): DateTimeImmutable
     {
         return new DateTimeImmutable('now', new DateTimeZone('UTC'));
