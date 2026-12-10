@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace WebhookShield\Application\Actions;
 
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -18,6 +19,7 @@ use WebhookShield\Application\DTOs\IngestionResult;
 use WebhookShield\Application\DTOs\IngestionStage;
 use WebhookShield\Application\DTOs\WebhookEnvelope;
 use WebhookShield\Domain\Entities\WebhookEvent;
+use WebhookShield\Domain\Events\WebhookIngested;
 use WebhookShield\Domain\ValueObjects\IdempotencyKey;
 use WebhookShield\Domain\ValueObjects\Payload;
 use WebhookShield\Domain\ValueObjects\WebhookHeaders;
@@ -113,6 +115,11 @@ final readonly class IngestWebhookAction
             }
 
             // 7. Fast path: Redis Stream buffer
+            $stage = IngestionStage::EventCreation;
+            $event = $this->createEvent($source, $sourceConfig, $decodedPayload, $webhookHeaders, $idempotencyKey);
+            $eventId = $event->id;
+
+            // 8. Redis Stream buffer
             if ($this->useRedisBuffer) {
                 return $this->ingestViaRedisBuffer(
                     $source,
@@ -120,16 +127,12 @@ final readonly class IngestWebhookAction
                     $decodedPayload,
                     $webhookHeaders,
                     $idempotencyKey,
-                    $eventId,
+                    $event,
                     $stage,
                 );
             }
 
-            // 8. Fallback durable DB path
-            $stage = IngestionStage::EventCreation;
-            $event = $this->createEvent($source, $sourceConfig, $decodedPayload, $webhookHeaders, $idempotencyKey);
-            $eventId = $event->id;
-
+            // 9. Fallback durable DB path
             $stage = IngestionStage::Persistence;
             if (! $this->events->insertIfNotExists($event)) {
                 $stage = IngestionStage::DuplicateLookup;
@@ -150,6 +153,8 @@ final readonly class IngestWebhookAction
                 );
             }
 
+            $this->dispatchIngestedEvent($event);
+
             return IngestionResult::accepted($event->id);
         } catch (Throwable $exception) {
             $this->logFailure(
@@ -166,8 +171,6 @@ final readonly class IngestWebhookAction
 
     /**
      * @param  array<string, mixed>  $sourceConfig
-     *
-     * @param-out string $eventId
      */
     private function ingestViaRedisBuffer(
         string $source,
@@ -175,16 +178,15 @@ final readonly class IngestWebhookAction
         DecodedWebhookPayload $payload,
         WebhookHeaders $headers,
         IdempotencyKey $idempotencyKey,
-        ?string &$eventId,
+        WebhookEvent $event,
         IngestionStage &$stage,
     ): IngestionResult {
         $stage = IngestionStage::Persistence;
-        $eventId = (string) Str::uuid7();
         $relevantHeaders = $this->relevantHeaders($headers, $this->configuredHeaderNames($sourceConfig));
 
         $bufferResult = $this->buffer->push(
             envelope: new WebhookEnvelope(
-                eventId: $eventId,
+                eventId: $event->id,
                 source: $source,
                 eventType: $this->eventType($sourceConfig, $headers, $payload),
                 idempotencyKey: $idempotencyKey->value(),
@@ -197,7 +199,23 @@ final readonly class IngestWebhookAction
             return IngestionResult::duplicate($bufferResult->eventId);
         }
 
+        $this->dispatchIngestedEvent($event);
+
         return IngestionResult::accepted($bufferResult->eventId);
+    }
+
+    private function dispatchIngestedEvent(WebhookEvent $event): void
+    {
+        try {
+            Event::dispatch(new WebhookIngested($event));
+        } catch (Throwable $exception) {
+            Log::error('Webhook ingested event listener failed.', [
+                'event_id' => $event->id,
+                'source' => $event->source,
+                'exception' => $exception::class,
+                'message' => $exception->getMessage(),
+            ]);
+        }
     }
 
     /** @return array<string,mixed>|null */

@@ -3,11 +3,13 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use WebhookShield\Application\Contracts\DurableWebhookDispatcherContract;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
+use WebhookShield\Domain\Events\WebhookIngested;
 use WebhookShield\Domain\ValueObjects\WebhookHeader;
 use WebhookShield\Domain\ValueObjects\WebhookSource;
 use WebhookShield\Infrastructure\Queue\ProcessWebhookJob;
@@ -573,3 +575,105 @@ test('it ignores invalid configured headers when creating an event', function (m
 
     Queue::assertPushed(ProcessWebhookJob::class, 1);
 })->with('invalid webhook header configurations');
+
+test('it dispatches a webhook ingested event after successfully ingesting a webhook', function () {
+    Event::fake([WebhookIngested::class]);
+
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
+
+    $payload = '{"id":"evt_ingest_1","type":"invoice.paid"}';
+    $request = stripeRequestPayload($payload);
+
+    $response = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_STRIPE_SIGNATURE' => $request['headers'][WebhookHeader::StripeSignature->value],
+    ], $payload);
+
+    expect($response->getStatusCode())->toBe(202);
+
+    Event::assertDispatched(
+        WebhookIngested::class,
+        fn (WebhookIngested $event): bool => $event->event->source === WebhookSource::Stripe->value
+            && $event->event->eventType === 'invoice.paid'
+            && $event->event->idempotencyKey->value() === 'evt_ingest_1'
+            && $event->event->payload->raw() === $payload
+    );
+
+    Event::assertDispatchedTimes(WebhookIngested::class, 1);
+});
+
+test('it does not dispatch a webhook ingested event for duplicate webhooks', function () {
+    Event::fake([WebhookIngested::class]);
+
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
+
+    $payload = '{"id":"evt_ingest_1","type":"invoice.paid"}';
+    $request = stripeRequestPayload($payload);
+
+    $server = [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_STRIPE_SIGNATURE' => $request['headers'][WebhookHeader::StripeSignature->value],
+    ];
+
+    $firstResponse = $this->call(
+        'POST',
+        '/webhook-shield/ingest/'.WebhookSource::Stripe->value,
+        [], [], [], $server, $payload,
+    );
+
+    $secondResponse = $this->call(
+        'POST',
+        '/webhook-shield/ingest/'.WebhookSource::Stripe->value,
+        [], [], [], $server, $payload,
+    );
+
+    expect($firstResponse->getStatusCode())->toBe(202)
+        ->and($secondResponse->getStatusCode())->toBe(200);
+
+    Event::assertDispatchedTimes(WebhookIngested::class, 1);
+});
+
+test('it allows consumers to listen for successfully ingested webhooks', function () {
+    $receivedEvents = [];
+
+    Event::listen(
+        WebhookIngested::class,
+        function (WebhookIngested $event) use (&$receivedEvents): void {
+            $receivedEvents[] = $event;
+        },
+    );
+
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
+
+    $payload = '{"id":"evt_ingest_1","type":"invoice.paid"}';
+    $request = stripeRequestPayload($payload);
+
+    $response = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_STRIPE_SIGNATURE' => $request['headers'][WebhookHeader::StripeSignature->value],
+    ], $payload);
+
+    expect($response->getStatusCode())->toBe(202)
+        ->and($receivedEvents)->toHaveCount(1)
+        ->and($receivedEvents[0])->toBeInstanceOf(WebhookIngested::class)
+        ->and($receivedEvents[0]->event->source)->toBe(WebhookSource::Stripe->value)
+        ->and($receivedEvents[0]->event->eventType)->toBe('invoice.paid')
+        ->and($receivedEvents[0]->event->payload->raw())->toBe($payload);
+});
+
+test('it does not dispatch a webhook ingested event when signature verification fails', function () {
+    Event::fake([WebhookIngested::class]);
+
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
+
+    $payload = '{"id":"evt_ingest_1","type":"invoice.paid"}';
+
+    $response = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_STRIPE_SIGNATURE' => 'invalid-signature',
+    ], $payload);
+
+    expect($response->getStatusCode())->toBe(401);
+
+    Event::assertNotDispatched(WebhookIngested::class);
+});
