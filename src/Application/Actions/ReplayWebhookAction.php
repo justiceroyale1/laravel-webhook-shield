@@ -44,7 +44,7 @@ final readonly class ReplayWebhookAction
             }
 
             $originalPayload = $event->originalPayload ?? $event->payload;
-            $replayed = $this->operation->replay($webhookEventId, $editedPayload);
+            $replayed = $this->operation->replay($event, $editedPayload);
 
             if ($editedPayload !== null) {
                 $editedBy = Auth::id();

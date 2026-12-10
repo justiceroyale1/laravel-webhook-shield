@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace WebhookShield\Infrastructure\Database\Repositories;
 
-use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use WebhookShield\Application\Contracts\ReplayOperationContract;
@@ -18,19 +17,15 @@ final readonly class EloquentReplayOperation implements ReplayOperationContract
 {
     public function __construct(private WebhookRepositoryContract $events) {}
 
-    public function replay(string $webhookEventId, ?Payload $payload = null): WebhookEvent
+    public function replay(WebhookEvent $event, ?Payload $payload = null): WebhookEvent
     {
-        return DB::transaction(function () use ($webhookEventId, $payload): WebhookEvent {
-            $event = $this->events->find($webhookEventId);
-
-            if ($event === null) {
-                throw new ModelNotFoundException("Webhook event [$webhookEventId] was not found.");
-            }
-
+        return DB::transaction(function () use ($event, $payload): WebhookEvent {
             $event->replay();
+
             if ($payload !== null) {
                 $event->replacePayloadForReplay($payload);
             }
+
             $event->startProcessing();
             $this->events->save($event);
 

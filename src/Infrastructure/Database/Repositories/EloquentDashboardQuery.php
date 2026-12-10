@@ -8,7 +8,6 @@ use DateTimeInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
-use JsonException;
 use WebhookShield\Application\Contracts\DashboardQueryContract;
 use WebhookShield\Application\DTOs\DashboardAttemptDto;
 use WebhookShield\Application\DTOs\DashboardEventDetailDto;
@@ -18,11 +17,15 @@ use WebhookShield\Application\DTOs\DashboardOverviewDto;
 use WebhookShield\Application\DTOs\DashboardPaginationDto;
 use WebhookShield\Application\DTOs\DashboardSourceDto;
 use WebhookShield\Domain\Events\EventStatus;
+use WebhookShield\Domain\ValueObjects\Payload;
+use WebhookShield\Domain\ValueObjects\PayloadRedactor;
 use WebhookShield\Infrastructure\Database\Models\DeliveryAttemptModel;
 use WebhookShield\Infrastructure\Database\Models\WebhookEventModel;
 
 final readonly class EloquentDashboardQuery implements DashboardQueryContract
 {
+    public function __construct(public PayloadRedactor $payloadRedactor) {}
+
     public function overview(): DashboardOverviewDto
     {
         $events = WebhookEventModel::query();
@@ -119,7 +122,7 @@ final readonly class EloquentDashboardQuery implements DashboardQueryContract
             ->orderBy('attempt_number')
             ->get();
 
-        $payload = $this->redactJson((string) $model->getAttribute('payload'));
+        $payload = (string) $model->getAttribute('payload');
         $originalPayload = $model->getAttribute('original_payload');
 
         /** @var list<DashboardAttemptDto> $attemptDtos */
@@ -140,8 +143,10 @@ final readonly class EloquentDashboardQuery implements DashboardQueryContract
 
         return new DashboardEventDetailDto(
             event: $this->eventSummary($model),
-            payload: $payload,
-            originalPayload: $originalPayload === null ? $payload : $this->redactJson((string) $originalPayload),
+            payload: Payload::fromRaw($payload),
+            originalPayload: $this->payloadRedactor->redact(
+                Payload::fromRaw($originalPayload === null ? $payload : (string) $originalPayload),
+            ),
             headers: $this->redactHeaders((array) $model->getAttribute('headers')),
             attempts: $attemptDtos,
         );
@@ -214,17 +219,6 @@ final readonly class EloquentDashboardQuery implements DashboardQueryContract
         return $redacted;
     }
 
-    private function redactJson(string $raw): mixed
-    {
-        try {
-            $decoded = json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            return '[INVALID JSON]';
-        }
-
-        return $this->redactValue($decoded);
-    }
-
     private function isoDate(mixed $value): ?string
     {
         if ($value instanceof DateTimeInterface) {
@@ -232,21 +226,5 @@ final readonly class EloquentDashboardQuery implements DashboardQueryContract
         }
 
         return $value === null ? null : (string) $value;
-    }
-
-    private function redactValue(mixed $value): mixed
-    {
-        if (! is_array($value)) {
-            return $value;
-        }
-
-        $redacted = [];
-        foreach ($value as $key => $child) {
-            $keyText = strtolower((string) $key);
-            $sensitive = str_contains($keyText, 'secret') || str_contains($keyText, 'token') || str_contains($keyText, 'password') || str_contains($keyText, 'authorization') || str_contains($keyText, 'cookie');
-            $redacted[$key] = $sensitive ? '[REDACTED]' : $this->redactValue($child);
-        }
-
-        return $redacted;
     }
 }

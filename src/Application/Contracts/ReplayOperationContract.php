@@ -9,5 +9,5 @@ use WebhookShield\Domain\ValueObjects\Payload;
 
 interface ReplayOperationContract
 {
-    public function replay(string $webhookEventId, ?Payload $payload = null): WebhookEvent;
+    public function replay(WebhookEvent $event, ?Payload $payload = null): WebhookEvent;
 }

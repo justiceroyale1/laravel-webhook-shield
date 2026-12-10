@@ -22,4 +22,12 @@ final readonly class Payload
     {
         return json_decode($this->raw, true, 512, JSON_THROW_ON_ERROR);
     }
+
+    public static function fromDecoded(mixed $value): self
+    {
+        return new self(json_encode(
+            $value,
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+        ));
+    }
 }

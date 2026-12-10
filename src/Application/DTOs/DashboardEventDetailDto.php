@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace WebhookShield\Application\DTOs;
 
+use WebhookShield\Domain\ValueObjects\Payload;
+
 final readonly class DashboardEventDetailDto
 {
     /**
@@ -12,8 +14,8 @@ final readonly class DashboardEventDetailDto
      */
     public function __construct(
         public DashboardEventDto $event,
-        public mixed $payload,
-        public mixed $originalPayload,
+        public Payload $payload,
+        public Payload $originalPayload,
         public array $headers,
         public array $attempts,
     ) {}
