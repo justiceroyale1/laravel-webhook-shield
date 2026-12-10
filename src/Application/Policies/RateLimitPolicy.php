@@ -16,7 +16,12 @@ final readonly class RateLimitPolicy
             throw new InvalidArgumentException("Invalid webhook rate limit expression: [$expression].");
         }
 
-        $limit = (int) $matches[1];
+        $limit = filter_var($matches[1], FILTER_VALIDATE_INT);
+
+        if ($limit === false) {
+            throw new InvalidArgumentException('Webhook rate limit exceeds the maximum supported integer.');
+        }
+
         if ($limit < 1) {
             throw new InvalidArgumentException('Webhook rate limit must be at least 1.');
         }
@@ -26,7 +31,6 @@ final readonly class RateLimitPolicy
             'second' => 1,
             'minute' => 60,
             'hour' => 3600,
-            default => throw new InvalidArgumentException("Unsupported webhook rate limit unit: [$matches[2]]."),
         };
 
         return new self($limit, $decay);

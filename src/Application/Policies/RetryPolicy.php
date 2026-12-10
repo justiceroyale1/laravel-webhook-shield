@@ -22,8 +22,12 @@ final readonly class RetryPolicy
         $baseDelay = $this->backoffSeconds[$index]
             ?? ($lastIndex === null ? 10 : $this->backoffSeconds[$lastIndex]);
 
-        if ($baseDelay <= 0 || $this->jitterPercent <= 0.0) {
+        if ($baseDelay <= 0) {
             return 0;
+        }
+
+        if ($this->jitterPercent <= 0.0) {
+            return $baseDelay;
         }
 
         $spread = (int) round($baseDelay * $this->jitterPercent);
@@ -46,11 +50,16 @@ final readonly class RetryPolicy
 
         $backoff = [];
         foreach ($configured as $delay) {
-            if (! is_int($delay) && ! ctype_digit((string) $delay)) {
+            if (! is_int($delay) && (! is_string($delay) || ! ctype_digit($delay))) {
                 throw new InvalidArgumentException('Backoff values must be non-negative integers.');
             }
 
-            $value = (int) $delay;
+            $value = filter_var($delay, FILTER_VALIDATE_INT);
+
+            if ($value === false) {
+                throw new InvalidArgumentException('Backoff value exceeds the maximum supported integer.');
+            }
+
             if ($value < 0) {
                 throw new InvalidArgumentException('Backoff values must be non-negative integers.');
             }
