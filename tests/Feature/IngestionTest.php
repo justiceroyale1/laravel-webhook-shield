@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -676,4 +677,81 @@ test('it does not dispatch a webhook ingested event when signature verification 
     expect($response->getStatusCode())->toBe(401);
 
     Event::assertNotDispatched(WebhookIngested::class);
+});
+
+test('it dispatches a WebhookIngested event after successful ingestion', function () {
+    Event::fake([WebhookIngested::class]);
+
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
+
+    $payload = '{"id":"evt_ingest_1","type":"invoice.paid"}';
+    $request = stripeRequestPayload($payload);
+
+    $response = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_STRIPE_SIGNATURE' => $request['headers'][WebhookHeader::StripeSignature->value],
+    ], $payload);
+
+    expect($response->getStatusCode())->toBe(202);
+
+    Event::assertDispatched(WebhookIngested::class);
+
+    $repository = app(WebhookRepositoryContract::class);
+    $event = $repository->findBySourceAndIdempotencyKey(
+        WebhookSource::Stripe->value,
+        'evt_ingest_1',
+    );
+
+    expect($event)->not->toBeNull()
+        ->and($event?->payload->raw())->toBe($payload)
+        ->and($event?->eventType)->toBe('invoice.paid');
+
+    Queue::assertPushed(ProcessWebhookJob::class, 1);
+});
+
+test('it logs an error when a WebhookIngested listener fails', function () {
+    $loggedMessages = [];
+
+    Log::listen(function ($message) use (&$loggedMessages) {
+        $loggedMessages[] = $message;
+    });
+
+    Event::listen(
+        WebhookIngested::class,
+        fn (WebhookIngested $event) => throw new RuntimeException('Event listener failed.')
+    );
+
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
+
+    $payload = '{"id":"evt_ingest_1","type":"invoice.paid"}';
+    $request = stripeRequestPayload($payload);
+
+    $response = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_STRIPE_SIGNATURE' => $request['headers'][WebhookHeader::StripeSignature->value],
+    ], $payload);
+
+    expect($response->getStatusCode())->toBe(202);
+
+    $repository = app(WebhookRepositoryContract::class);
+    $event = $repository->findBySourceAndIdempotencyKey(
+        WebhookSource::Stripe->value,
+        'evt_ingest_1',
+    );
+
+    expect($event)->not->toBeNull()
+        ->and($event?->payload->raw())->toBe($payload)
+        ->and($event?->eventType)->toBe('invoice.paid');
+
+    Queue::assertPushed(ProcessWebhookJob::class, 1);
+
+    $failureLog = collect($loggedMessages)->first(
+        fn ($message): bool => $message->message === 'Webhook ingested event listener failed.'
+    );
+
+    expect($failureLog)->not->toBeNull()
+        ->and($failureLog->context['event_id'])->toBe($event?->id)
+        ->and($failureLog->context['source'])->toBe(WebhookSource::Stripe->value)
+        ->and($failureLog->context['exception'])->toBe(RuntimeException::class)
+        ->and($failureLog->context['message'])->toBe('Event listener failed.');
 });
