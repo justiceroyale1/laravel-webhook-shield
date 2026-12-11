@@ -13,8 +13,6 @@ final readonly class DatabaseTimestamp
 {
     public const string FORMAT = 'Y-m-d H:i:s';
 
-    private function __construct() {}
-
     public static function now(): DateTimeImmutable
     {
         return Date::now('UTC')->toDateTimeImmutable();

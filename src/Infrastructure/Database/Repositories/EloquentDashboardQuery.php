@@ -143,7 +143,9 @@ final readonly class EloquentDashboardQuery implements DashboardQueryContract
 
         return new DashboardEventDetailDto(
             event: $this->eventSummary($model),
-            payload: Payload::fromRaw($payload),
+            payload: $this->payloadRedactor->redact(
+                Payload::fromRaw($payload),
+            ),
             originalPayload: $this->payloadRedactor->redact(
                 Payload::fromRaw($originalPayload === null ? $payload : (string) $originalPayload),
             ),
@@ -177,10 +179,10 @@ final readonly class EloquentDashboardQuery implements DashboardQueryContract
             });
         }
         if (($from = trim($filters['from'] ?? '')) !== '') {
-            $query->where('created_at', '>=', $from);
+            $query->where('received_at', '>=', $from);
         }
         if (($to = trim($filters['to'] ?? '')) !== '') {
-            $query->where('created_at', '<=', $to);
+            $query->where('received_at', '<=', $to);
         }
 
         return $query;
