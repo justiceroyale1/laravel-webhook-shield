@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WebhookShield\Infrastructure\Buffer;
 
 use Illuminate\Redis\Connections\PredisConnection;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Throwable;
@@ -142,6 +143,9 @@ final readonly class RedisStreamDrainer
     /**
      * Reclaims pending messages from dead/crashed consumers idle for > 60 seconds.
      */
+    /**
+     * Reclaims pending messages from dead/crashed consumers idle for > 60 seconds.
+     */
     private function reclaimStaleMessages(
         mixed $redis,
         string $streamKey,
@@ -150,17 +154,24 @@ final readonly class RedisStreamDrainer
         int $batchSize,
     ): int {
         try {
-            // Using command() normalizes argument signatures across PhpRedis and Predis
-            // while still applying Laravel's configured key prefix automatically.
-            $claimed = $redis->command('XAUTOCLAIM', [
-                $streamKey,
-                $group,
-                $consumer,
-                60000,
-                '0-0',
-                'COUNT',
-                $batchSize,
-            ]);
+            $claimed = $redis instanceof PredisConnection
+                ? $redis->command('XAUTOCLAIM', [
+                    $streamKey,
+                    $group,
+                    $consumer,
+                    60000,
+                    '0-0',
+                    'COUNT',
+                    $batchSize,
+                ])
+                : $redis->xautoclaim(
+                    $streamKey,
+                    $group,
+                    $consumer,
+                    60000,
+                    '0-0',
+                    $batchSize,
+                );
 
             $messages = is_array($claimed) ? ($claimed[1] ?? []) : [];
 
@@ -169,7 +180,15 @@ final readonly class RedisStreamDrainer
             }
 
             return $this->flushBatch($redis, $streamKey, $group, $messages);
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
+            Log::warning('Failed to reclaim stale webhook stream messages.', [
+                'stream' => $streamKey,
+                'consumer_group' => $group,
+                'consumer' => $consumer,
+                'exception' => $exception::class,
+                'message' => $exception->getMessage(),
+            ]);
+
             return 0;
         }
     }

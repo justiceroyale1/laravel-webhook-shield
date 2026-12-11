@@ -18,7 +18,7 @@ beforeEach(function () {
     Queue::fake();
 
     config()->set('webhook-shield.redis.connection', 'default');
-    config()->set('webhook-shield.buffer.consumer', 'daemon'); // Prevent push() from auto-dispatching during setup
+    config()->set('webhook-shield.buffer.consumer', 'daemon');
     config()->set('webhook-shield.buffer.prefix', 'webhook-shield-test');
     config()->set('webhook-shield.buffer.consumer_group', 'webhook-shield-test-consumers');
 
