@@ -257,3 +257,100 @@ test('maintenance relay consume prune and stats commands are registered', functi
         ->toContain('webhook-shield:prune')
         ->toContain('webhook-shield:stats');
 });
+
+test('does not process an event when the source rate limit is exceeded', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', SuccessfulWebhookHandler::class);
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.rate_limit', '1/minute');
+
+    $events = app(WebhookRepositoryContract::class);
+
+    $first = createProcessingEvent('rate-limit-first');
+    $second = createProcessingEvent('rate-limit-second');
+
+    $events->insertIfNotExists($first);
+    $events->insertIfNotExists($second);
+
+    processEvent($first);
+    processEvent($second);
+
+    $persisted = $events->find($second->id);
+
+    expect($persisted?->status)->toBe(EventStatus::Pending)
+        ->and($persisted?->attempts)->toBe(0)
+        ->and(app(DeliveryAttemptRepositoryContract::class)->forEvent($second->id))
+        ->toBeEmpty();
+});
+
+test('does not process an event that cannot be claimed', function () {
+    $event = createProcessingEvent('unclaimed-event');
+
+    $job = processEvent($event);
+
+    expect($job)->toBeInstanceOf(ProcessWebhookJob::class)
+        ->and(app(WebhookRepositoryContract::class)->find($event->id))->toBeNull()
+        ->and(app(DeliveryAttemptRepositoryContract::class)->forEvent($event->id))
+        ->toBeEmpty();
+});
+
+test('uses the default maximum number of attempts when none is configured', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value, []);
+
+    expect((new ProcessWebhookJob('event-1', WebhookSource::Stripe->value)->tries()))
+        ->toBe(5);
+});
+
+test('uses the configured maximum number of attempts', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.max_attempts', 3);
+
+    expect((new ProcessWebhookJob('event-1', WebhookSource::Stripe->value)->tries()))
+        ->toBe(3);
+});
+
+test('enforces at least one maximum attempt', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.max_attempts', 0);
+
+    expect((new ProcessWebhookJob('event-1', WebhookSource::Stripe->value)->tries()))
+        ->toBe(1);
+});
+
+test('dead letters an event when handler configuration is not a string', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', []);
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent('invalid-handler-type');
+
+    $events->insertIfNotExists($event);
+
+    processEvent($event);
+
+    expect($events->find($event->id)?->status)
+        ->toBe(EventStatus::DeadLettered);
+});
+
+test('dead letters an event when handler configuration is empty', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', '');
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent('empty-handler');
+
+    $events->insertIfNotExists($event);
+
+    processEvent($event);
+
+    expect($events->find($event->id)?->status)
+        ->toBe(EventStatus::DeadLettered);
+});
+
+test('dead letters an event when handler does not implement the webhook handler contract', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', stdClass::class);
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent('wrong-handler-contract');
+
+    $events->insertIfNotExists($event);
+
+    processEvent($event);
+
+    expect($events->find($event->id)?->status)
+        ->toBe(EventStatus::DeadLettered);
+});
