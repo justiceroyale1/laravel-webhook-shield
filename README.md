@@ -268,6 +268,16 @@ npm run build:package
 
 Please see [CHANGELOG](https://github.com/justiceroyale1/laravel-webhook-shield/blob/main/CHANGELOG.md) for more information on recent changes.
 
+## Consulting & Support
+
+Need help wiring Webhook Shield into a production Laravel app? I take on focused engagements for:
+
+- Custom signature verifiers and idempotency extractors (Paystack, Flutterwave, Paddle, internal services)
+- Redis Streams, SQL outbox, and Horizon/Supervisor tuning for bursty traffic
+- Auditing existing webhook handlers for duplicates, timeouts, and replay gaps
+
+Reach out at [hello@rogramatic.com](mailto:hello@rogramatic.com) or tell us what you need at [https://rogramatic.com/contact](https://rogramatic.com/contact).
+
 ## License
 
 The MIT License (MIT). Please see [LICENSE](https://github.com/justiceroyale1/laravel-webhook-shield/blob/main/LICENSE.md) for more information.
