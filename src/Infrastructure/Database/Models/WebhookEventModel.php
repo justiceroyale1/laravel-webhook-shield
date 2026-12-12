@@ -4,10 +4,22 @@ declare(strict_types=1);
 
 namespace WebhookShield\Infrastructure\Database\Models;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property array<string, mixed>|null $headers
+ * @property int $attempts
+ * @property CarbonImmutable $received_at
+ * @property CarbonImmutable|null $dispatched_at
+ * @property CarbonImmutable|null $processed_at
+ * @property CarbonImmutable|null $next_retry_at
+ * @property Carbon $created_at
+ * @property Carbon $updated_at
+ */
 class WebhookEventModel extends Model
 {
     use HasUuids;

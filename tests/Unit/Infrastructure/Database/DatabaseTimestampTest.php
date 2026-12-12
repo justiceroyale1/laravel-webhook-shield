@@ -95,6 +95,8 @@ test('parses a datetime string using UTC as the default timezone', function () {
 test('parses a nullable datetime value', function () {
     $result = DatabaseTimestamp::parseNullable('2026-12-11 10:30:00');
 
+    assert($result !== null);
+
     expect($result)
         ->toBeInstanceOf(DateTimeImmutable::class)
         ->and($result->getTimezone()->getName())->toBe('UTC');

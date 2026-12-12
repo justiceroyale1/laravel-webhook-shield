@@ -7,6 +7,9 @@ final class ResolvesHeaderTestHarness
 {
     use ResolvesHeader;
 
+    /**
+     * @param  array<string, mixed>  $headers
+     */
     public function resolve(array $headers, string $name): ?string
     {
         return $this->header($headers, $name);

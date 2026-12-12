@@ -17,6 +17,9 @@ final readonly class GenericHmacSignatureVerifier implements SignatureVerifierCo
         private ?string $prefix = null,
     ) {}
 
+    /**
+     * @param  array<string, mixed>  $headers
+     */
     public function verify(string $payload, array $headers, string $secret): bool
     {
         $header = null;

@@ -11,6 +11,10 @@ use WebhookShield\Infrastructure\Database\Models\DeliveryAttemptModel;
 use WebhookShield\Infrastructure\Database\Models\WebhookEventModel;
 use WebhookShield\Infrastructure\Database\Repositories\DomainMapper;
 
+/**
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
 function eventModelAttributes(array $overrides = []): array
 {
     return array_replace([
@@ -31,6 +35,10 @@ function eventModelAttributes(array $overrides = []): array
     ], $overrides);
 }
 
+/**
+ * @param  array<string, mixed>  $overrides
+ * @return array<string, mixed>
+ */
 function attemptModelAttributes(array $overrides = []): array
 {
     return array_replace([
@@ -50,6 +58,9 @@ function attemptModelAttributes(array $overrides = []): array
     ], $overrides);
 }
 
+/**
+ * @param  array<string, mixed>  $overrides
+ */
 function makeWebhookEvent(array $overrides = []): WebhookEvent
 {
     return new WebhookEvent(
@@ -72,6 +83,9 @@ function makeWebhookEvent(array $overrides = []): WebhookEvent
     );
 }
 
+/**
+ * @param  array<string, mixed>  $overrides
+ */
 function makeDeliveryAttempt(array $overrides = []): DeliveryAttempt
 {
     return new DeliveryAttempt(
@@ -97,6 +111,12 @@ test('it maps a webhook event model into a domain entity', function () {
     $model->forceFill(eventModelAttributes());
 
     $event = $mapper->eventFromModel($model);
+
+    $originalPayload = $event->originalPayload;
+
+    if (! $originalPayload instanceof Payload) {
+        throw new RuntimeException('Expected original payload to be present.');
+    }
 
     expect($event)
         ->toBeInstanceOf(WebhookEvent::class)
@@ -143,6 +163,12 @@ test('it fills a webhook event model from a domain entity', function () {
     $model = new WebhookEventModel;
 
     $result = $mapper->fillEventModel($model, $event);
+
+    $originalPayload = $event->originalPayload;
+
+    if (! $originalPayload instanceof Payload) {
+        throw new RuntimeException('Expected original payload to be present.');
+    }
 
     expect($result)->toBe($model)
         ->and($model->getAttribute('id'))->toBe($event->id)

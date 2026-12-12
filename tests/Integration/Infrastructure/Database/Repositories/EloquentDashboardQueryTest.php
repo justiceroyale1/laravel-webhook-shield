@@ -18,6 +18,9 @@ afterEach(function () {
     Carbon::setTestNow();
 });
 
+/**
+ * @param  array<string, mixed>  $overrides
+ */
 function createDashboardEvent(array $overrides = []): WebhookEventModel
 {
     static $sequence = 0;
@@ -48,6 +51,9 @@ function createDashboardEvent(array $overrides = []): WebhookEventModel
     ], $overrides));
 }
 
+/**
+ * @param  array<string, mixed>  $overrides
+ */
 function createDashboardAttempt(
     WebhookEventModel $event,
     array $overrides = [],
@@ -384,7 +390,9 @@ test('event detail returns the event payload headers and delivery attempts', fun
 
     $detail = $query->eventDetail($event->getKey());
 
-    expect($detail)->not->toBeNull()
+    assert($detail !== null);
+
+    expect($detail)
         ->and($detail->event)->toBeInstanceOf(DashboardEventDto::class)
         ->and($detail->event->id)->toBe($event->getKey())
         ->and($detail->event->status)->toBe(EventStatus::Failed)
@@ -422,6 +430,8 @@ test('event detail uses the current payload when original payload is null', func
 
     $detail = $query->eventDetail($event->getKey());
 
+    assert($detail !== null);
+
     expect($detail)->not->toBeNull()
         ->and($detail->originalPayload->decoded())->toBe([
             'id' => 'evt_fallback',
@@ -436,6 +446,8 @@ test('event detail handles events without delivery attempts', function () {
 
     $detail = $query->eventDetail($event->getKey());
 
+    assert($detail !== null);
+
     expect($detail)->not->toBeNull()
         ->and($detail->attempts)->toBe([]);
 });
@@ -449,6 +461,8 @@ test('event detail replaces invalid JSON payloads with the invalid JSON marker',
     ]);
 
     $detail = $query->eventDetail($event->getKey());
+
+    assert($detail !== null);
 
     expect($detail)->not->toBeNull()
         ->and($detail->payload->raw())->toBe('[INVALID JSON]')

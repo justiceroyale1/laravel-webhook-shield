@@ -14,6 +14,7 @@ function makeHmacSignature(
     return match ($encoding) {
         'hex' => bin2hex($binary),
         'base64' => base64_encode($binary),
+        default => throw new InvalidArgumentException('Unsupported HMAC signature encoding.'),
     };
 }
 

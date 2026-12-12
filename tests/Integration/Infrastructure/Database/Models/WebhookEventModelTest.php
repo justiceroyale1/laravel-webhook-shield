@@ -28,6 +28,8 @@ test('delivery attempts retrieves records belonging to the event', function () {
 
     $attempts = $event->deliveryAttempts;
 
+    assert($attempts->first() !== null);
+
     expect($attempts)->toHaveCount(1)
         ->and($attempts->first()->getKey())->toBe($attempt->getKey());
 });

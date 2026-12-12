@@ -6,6 +6,9 @@ use WebhookShield\Domain\ValueObjects\IdempotencyKey;
 use WebhookShield\Domain\ValueObjects\WebhookHeaders;
 use WebhookShield\Infrastructure\Idempotency\SourceIdempotencyKeyExtractor;
 
+/**
+ * @param  array<string, string|list<string>|null>  $headers
+ */
 function extractIdempotencyKey(
     string $source,
     array $headers = [],
@@ -26,6 +29,8 @@ test('extracts idempotency key from GitHub delivery header', function () {
         ['x-github-delivery' => 'delivery-123'],
     );
 
+    assert($key !== null);
+
     expect($key)
         ->toBeInstanceOf(IdempotencyKey::class)
         ->and($key->value())->toBe('delivery-123');
@@ -37,6 +42,8 @@ test('extracts idempotency key from Shopify webhook header', function () {
         ['x-shopify-webhook-id' => 'webhook-123'],
     );
 
+    assert($key !== null);
+
     expect($key)
         ->toBeInstanceOf(IdempotencyKey::class)
         ->and($key->value())->toBe('webhook-123');
@@ -47,6 +54,8 @@ test('extracts idempotency key from Stripe payload', function () {
         'stripe',
         payload: '{"id":"evt_123"}',
     );
+
+    assert($key !== null);
 
     expect($key)
         ->toBeInstanceOf(IdempotencyKey::class)

@@ -81,6 +81,9 @@ final readonly class EloquentDashboardQuery implements DashboardQueryContract
         );
     }
 
+    /**
+     * @param  array<string, mixed>  $filters
+     */
     public function events(array $filters = []): DashboardEventPageDto
     {
         $query = $this->filteredQuery($filters);
