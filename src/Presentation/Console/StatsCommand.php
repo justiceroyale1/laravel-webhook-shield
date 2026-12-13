@@ -19,8 +19,15 @@ final class StatsCommand extends Command
         $total = WebhookEventModel::query()->count();
         $counts = [];
 
+        $counts = WebhookEventModel::query()
+            ->selectRaw('status, COUNT(*) as aggregate')
+            ->groupBy('status')
+            ->orderBy('source')
+            ->pluck('aggregate', 'status')
+            ->all();
+
         foreach (EventStatus::cases() as $status) {
-            $counts[$status->value] = WebhookEventModel::query()->where('status', $status->value)->count();
+            $counts[$status->value] ??= 0;
         }
 
         $delivered = $counts[EventStatus::Delivered->value];

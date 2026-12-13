@@ -31,63 +31,51 @@ function createStatsCommandEvent(
 
 test('displays zero statistics when no webhook events exist', function (): void {
     artisan('webhook-shield:stats')
-    // @phpstan-ignore method.nonObject
-        ->expectsOutputToContain('Total')
-        ->expectsOutputToContain('0')
-        ->expectsOutputToContain('Success rate')
-        ->expectsOutputToContain('0.00%')
-        ->expectsOutputToContain('Source')
+        // @phpstan-ignore method.nonObject
+        ->expectsTable(
+            ['Metric', 'Count'],
+            [
+                ['Total', '0'],
+                ['Pending', '0'],
+                ['Processing', '0'],
+                ['Delivered', '0'],
+                ['Failed', '0'],
+                ['Dead-lettered', '0'],
+                ['Success rate', '0.00%'],
+            ],
+        )
+        ->expectsTable(['Source', 'Count'], [])
         ->assertExitCode(0);
 });
 
 test('displays webhook statistics grouped by status and source', function (): void {
-    createStatsCommandEvent(
-        'stripe',
-        EventStatus::Delivered,
-        'stats_stripe_delivered_1',
-    );
-
-    createStatsCommandEvent(
-        'stripe',
-        EventStatus::Delivered,
-        'stats_stripe_delivered_2',
-    );
-
-    createStatsCommandEvent(
-        'stripe',
-        EventStatus::Pending,
-        'stats_stripe_pending',
-    );
-
-    createStatsCommandEvent(
-        'github',
-        EventStatus::Processing,
-        'stats_github_processing',
-    );
-
-    createStatsCommandEvent(
-        'github',
-        EventStatus::Failed,
-        'stats_github_failed',
-    );
-
-    createStatsCommandEvent(
-        'github',
-        EventStatus::DeadLettered,
-        'stats_github_dead_lettered',
-    );
+    createStatsCommandEvent('stripe', EventStatus::Delivered, 'stats_stripe_delivered_1');
+    createStatsCommandEvent('stripe', EventStatus::Delivered, 'stats_stripe_delivered_2');
+    createStatsCommandEvent('stripe', EventStatus::Pending, 'stats_stripe_pending');
+    createStatsCommandEvent('github', EventStatus::Processing, 'stats_github_processing');
+    createStatsCommandEvent('github', EventStatus::Failed, 'stats_github_failed');
+    createStatsCommandEvent('github', EventStatus::DeadLettered, 'stats_github_dead_lettered');
 
     artisan('webhook-shield:stats')
         // @phpstan-ignore method.nonObject
-        ->expectsOutputToContain('Total')
-        ->expectsOutputToContain('6')
-        ->expectsOutputToContain('Pending')
-        ->expectsOutputToContain('Processing')
-        ->expectsOutputToContain('Delivered')
-        ->expectsOutputToContain('Failed')
-        ->expectsOutputToContain('Dead-lettered')
-        ->expectsOutputToContain('33.33%')
-        ->expectsOutputToContain('stripe')
-        ->expectsOutputToContain('github')
+        ->expectsTable(
+            ['Metric', 'Count'],
+            [
+                ['Total', '6'],
+                ['Pending', '1'],
+                ['Processing', '1'],
+                ['Delivered', '2'],
+                ['Failed', '1'],
+                ['Dead-lettered', '1'],
+                ['Success rate', '33.33%'],
+            ],
+        )
+        ->expectsTable(
+            ['Source', 'Count'],
+            [
+                ['github', '3'],
+                ['stripe', '3'],
+            ],
+        )
         ->assertExitCode(0);
 });
