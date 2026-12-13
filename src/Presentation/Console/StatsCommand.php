@@ -44,12 +44,10 @@ final class StatsCommand extends Command
             ->selectRaw('source, count(*) as aggregate')
             ->groupBy('source')
             ->get()
-            ->map(static function (object $model): array {
-                $row = (array) $model;
-
+            ->map(static function (WebhookEventModel $model): array {
                 return [
-                    'source' => (string) ($row['source'] ?? ''),
-                    'count' => (string) ($row['aggregate'] ?? '0'),
+                    'source' => (string) $model->getAttribute('source'),
+                    'count' => (string) $model->getAttribute('aggregate'),
                 ];
             })
             ->all();

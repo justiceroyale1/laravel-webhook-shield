@@ -13,6 +13,7 @@ use Illuminate\Support\Carbon;
 /**
  * @property array<string, mixed>|null $headers
  * @property int $attempts
+ * @property string $status
  * @property CarbonImmutable $received_at
  * @property CarbonImmutable|null $dispatched_at
  * @property CarbonImmutable|null $processed_at

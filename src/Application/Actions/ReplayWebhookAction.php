@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use InvalidArgumentException;
+use WebhookShield\Application\Contracts\BulkWebhookReplayContract;
 use WebhookShield\Application\Contracts\DurableWebhookDispatcherContract;
 use WebhookShield\Application\Contracts\ReplayOperationContract;
 use WebhookShield\Application\Contracts\ReplayPayloadAuditContract;
@@ -17,7 +18,7 @@ use WebhookShield\Domain\Entities\WebhookEvent;
 use WebhookShield\Domain\ValueObjects\Payload;
 use WebhookShield\Infrastructure\Cache\CacheKey;
 
-final readonly class ReplayWebhookAction
+final readonly class ReplayWebhookAction implements BulkWebhookReplayContract
 {
     public function __construct(
         private ReplayOperationContract $operation,

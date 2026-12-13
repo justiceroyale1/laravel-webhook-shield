@@ -7,6 +7,8 @@ namespace WebhookShield;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use WebhookShield\Application\Actions\ReplayWebhookAction;
+use WebhookShield\Application\Contracts\BulkWebhookReplayContract;
 use WebhookShield\Application\Contracts\DashboardQueryContract;
 use WebhookShield\Application\Contracts\DeliveryAttemptRepositoryContract;
 use WebhookShield\Application\Contracts\DurableWebhookDispatcherContract;
@@ -16,6 +18,8 @@ use WebhookShield\Application\Contracts\IngestBufferContract;
 use WebhookShield\Application\Contracts\ReplayOperationContract;
 use WebhookShield\Application\Contracts\ReplayPayloadAuditContract;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
+use WebhookShield\Application\Contracts\WebhookStreamDrainerContract;
+use WebhookShield\Infrastructure\Buffer\RedisStreamDrainer;
 use WebhookShield\Infrastructure\Buffer\RedisStreamIngestBuffer;
 use WebhookShield\Infrastructure\Database\Repositories\DomainMapper;
 use WebhookShield\Infrastructure\Database\Repositories\EloquentDashboardQuery;
@@ -27,6 +31,8 @@ use WebhookShield\Infrastructure\Database\Repositories\EloquentWebhookRepository
 use WebhookShield\Infrastructure\Idempotency\SourceIdempotencyKeyExtractor;
 use WebhookShield\Infrastructure\Queue\DurableWebhookDispatcher;
 use WebhookShield\Presentation\Console\ConsumeWebhookStreamCommand;
+use WebhookShield\Presentation\Console\Contracts\SignalRegistrarContract;
+use WebhookShield\Presentation\Console\NativeSignalRegistrar;
 use WebhookShield\Presentation\Console\PruneCommand;
 use WebhookShield\Presentation\Console\RelayUndispatchedWebhooksCommand;
 use WebhookShield\Presentation\Console\ReplayCommand;
@@ -48,6 +54,9 @@ class WebhookShieldServiceProvider extends ServiceProvider
         $this->app->bind(IdempotencyKeyExtractorContract::class, SourceIdempotencyKeyExtractor::class);
         $this->app->bind(DurableWebhookDispatcherContract::class, DurableWebhookDispatcher::class);
         $this->app->bind(IngestBufferContract::class, RedisStreamIngestBuffer::class);
+        $this->app->bind(WebhookStreamDrainerContract::class, RedisStreamDrainer::class);
+        $this->app->bind(SignalRegistrarContract::class, NativeSignalRegistrar::class);
+        $this->app->bind(BulkWebhookReplayContract::class, ReplayWebhookAction::class);
     }
 
     public function boot(): void

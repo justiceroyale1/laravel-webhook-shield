@@ -19,36 +19,21 @@ afterEach(function () {
 });
 
 /**
- * @param  array<string, mixed>  $overrides
+ * @param  array<string, mixed>  $attributes
  */
-function createDashboardEvent(array $overrides = []): WebhookEventModel
-{
-    static $sequence = 0;
-
-    $sequence++;
-
+function createDashboardEvent(
+    array $attributes = [],
+): WebhookEventModel {
     return WebhookEventModel::query()->create(array_merge([
         'source' => 'stripe',
         'event_type' => 'invoice.paid',
-        'idempotency_key' => 'evt_dashboard_'.$sequence,
-        'payload' => json_encode([
-            'id' => 'evt_dashboard_'.$sequence,
-            'type' => 'invoice.paid',
-        ], JSON_THROW_ON_ERROR),
-        'original_payload' => null,
-        'headers' => [
-            'content-type' => 'application/json',
-        ],
-        'status' => EventStatus::Pending->value,
-        'attempts' => 0,
-        'last_error' => null,
+        'idempotency_key' => 'evt_dashboard_'.str()->uuid(),
+        'payload' => '{"id":"evt_dashboard","object":"event"}',
+        'headers' => [],
+        'status' => EventStatus::Failed->value,
+        'attempts' => 1,
         'received_at' => now(),
-        'dispatched_at' => null,
-        'processed_at' => null,
-        'next_retry_at' => null,
-        'created_at' => now(),
-        'updated_at' => now(),
-    ], $overrides));
+    ], $attributes));
 }
 
 /**

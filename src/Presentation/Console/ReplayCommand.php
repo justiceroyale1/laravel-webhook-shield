@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace WebhookShield\Presentation\Console;
 
 use Illuminate\Console\Command;
-use WebhookShield\Application\Actions\ReplayWebhookAction;
+use WebhookShield\Application\Contracts\BulkWebhookReplayContract;
 use WebhookShield\Domain\Events\EventStatus;
 use WebhookShield\Infrastructure\Database\Models\WebhookEventModel;
 
@@ -15,7 +15,7 @@ final class ReplayCommand extends Command
 
     protected $description = 'Replay eligible webhook events';
 
-    public function handle(ReplayWebhookAction $action): int
+    public function handle(BulkWebhookReplayContract $action): int
     {
         /** @var list<string> $ids */
         $ids = [];

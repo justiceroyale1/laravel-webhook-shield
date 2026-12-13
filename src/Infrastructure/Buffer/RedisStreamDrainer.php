@@ -10,11 +10,12 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Throwable;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
+use WebhookShield\Application\Contracts\WebhookStreamDrainerContract;
 use WebhookShield\Application\DTOs\WebhookEnvelope;
 use WebhookShield\Domain\Entities\WebhookEvent;
 use WebhookShield\Infrastructure\Queue\ProcessWebhookJob;
 
-final readonly class RedisStreamDrainer
+final readonly class RedisStreamDrainer implements WebhookStreamDrainerContract
 {
     private string $connectionName;
 

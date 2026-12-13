@@ -6,7 +6,8 @@ namespace WebhookShield\Presentation\Console;
 
 use Illuminate\Console\Command;
 use Symfony\Component\Console\Attribute\AsCommand;
-use WebhookShield\Infrastructure\Buffer\RedisStreamDrainer;
+use WebhookShield\Application\Actions\ConsumeWebhookStreamAction;
+use WebhookShield\Presentation\Console\Contracts\SignalRegistrarContract;
 
 #[AsCommand(name: 'webhook-shield:consume')]
 final class ConsumeWebhookStreamCommand extends Command
@@ -21,8 +22,10 @@ final class ConsumeWebhookStreamCommand extends Command
 
     private bool $shouldQuit = false;
 
-    public function handle(RedisStreamDrainer $drainer): int
-    {
+    public function handle(
+        ConsumeWebhookStreamAction $action,
+        SignalRegistrarContract $signalRegistrar,
+    ): int {
         $sources = $this->resolveSources();
 
         if ($sources === []) {
@@ -35,50 +38,31 @@ final class ConsumeWebhookStreamCommand extends Command
         $blockMs = max(0, (int) $this->option('block'));
         $runOnce = (bool) $this->option('once');
 
-        // Single-pass mode (used by Laravel Scheduler safety-net or manual runs)
-        if ($runOnce) {
-            $total = 0;
-            foreach ($sources as $source) {
-                $total += $drainer->drain($source, batchSize: $batchSize, maxBatches: 50, blockMs: 0);
-            }
+        if (! $runOnce) {
+            $signalRegistrar->register(
+                [SIGTERM, SIGINT],
+                function (int $signal): void {
+                    $this->shouldQuit = true;
+                },
+            );
 
+            $this->info(
+                'Listening for buffered webhooks on sources: '.implode(', ', $sources)
+            );
+        }
+
+        $total = $action->execute(
+            sources: $sources,
+            batchSize: $batchSize,
+            blockMs: $blockMs,
+            once: $runOnce,
+            shouldQuit: fn (): bool => $this->shouldQuit,
+        );
+
+        if ($runOnce) {
             $this->info("Drained {$total} webhook(s) from Redis Streams.");
 
             return self::SUCCESS;
-        }
-
-        // Long-running daemon mode
-        $this->trap([SIGTERM, SIGINT], function (): void {
-            $this->shouldQuit = true;
-        });
-
-        $this->info('Listening for buffered webhooks on sources: '.implode(', ', $sources));
-
-        // Only block inside Redis if polling a single source; otherwise cycle non-blocking with a short sleep
-        $perSourceBlockMs = count($sources) === 1 ? $blockMs : 0;
-
-        while (! $this->shouldQuit) {
-            $drainedInCycle = 0;
-
-            foreach ($sources as $source) {
-                // @phpstan-ignore if.alwaysFalse
-                if ($this->shouldQuit) {
-                    break;
-                }
-
-                $drainedInCycle += $drainer->drain(
-                    source: $source,
-                    batchSize: $batchSize,
-                    maxBatches: 10,
-                    blockMs: $perSourceBlockMs,
-                );
-            }
-
-            // Avoid busy-spinning CPU when polling multiple streams non-blockingly
-            // @phpstan-ignore booleanNot.alwaysTrue
-            if ($drainedInCycle === 0 && $perSourceBlockMs === 0 && ! $this->shouldQuit) {
-                usleep(250_000); // 250ms
-            }
         }
 
         $this->info('Webhook stream consumer shut down gracefully.');
@@ -93,7 +77,6 @@ final class ConsumeWebhookStreamCommand extends Command
         $explicit = $this->option('source');
 
         if ($explicit !== []) {
-            // Handle comma-separate values
             return array_values(array_filter(
                 array_merge(...array_map(
                     static fn (string $value): array => array_map('trim', explode(',', $value)),

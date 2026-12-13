@@ -1,14 +1,18 @@
 <?php
 
+use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Testing\PendingCommand;
+use WebhookShield\Application\Contracts\WebhookStreamDrainerContract;
 use WebhookShield\Application\DTOs\WebhookEnvelope;
 use WebhookShield\Infrastructure\Buffer\RedisStreamIngestBuffer;
 use WebhookShield\Infrastructure\Queue\ProcessWebhookJob;
+use WebhookShield\Presentation\Console\Contracts\SignalRegistrarContract;
+use WebhookShield\Tests\Support\FakeSignalRegistrar;
+use WebhookShield\Tests\Support\FakeWebhookStreamDrainer;
 
 use function Pest\Laravel\artisan;
 use function Pest\Laravel\assertDatabaseHas;
@@ -175,4 +179,101 @@ test('exits gracefully with a warning when no webhook sources are configured', f
     consumeCommand(['--once' => true])
         ->expectsOutput('No webhook sources configured to consume.')
         ->assertSuccessful();
+});
+
+test('uses normalized explicit sources instead of configured sources', function () {
+    $drainer = new FakeWebhookStreamDrainer;
+
+    $drainer->results = [1, 2];
+
+    app()->instance(WebhookStreamDrainerContract::class, $drainer);
+
+    consumeCommand([
+        '--source' => [' stripe, github ', ' , '],
+        '--once' => true,
+    ])
+        ->expectsOutput('Drained 3 webhook(s) from Redis Streams.')
+        ->assertSuccessful();
+
+    expect($drainer->calls)->toBe([
+        [
+            'source' => 'stripe',
+            'batchSize' => 100,
+            'maxBatches' => 50,
+            'blockMs' => 0,
+        ],
+        [
+            'source' => 'github',
+            'batchSize' => 100,
+            'maxBatches' => 50,
+            'blockMs' => 0,
+        ],
+    ]);
+});
+
+test('uses all configured sources when no explicit source is supplied', function () {
+    $drainer = new FakeWebhookStreamDrainer;
+
+    $drainer->results = [2, 3];
+
+    app()->instance(WebhookStreamDrainerContract::class, $drainer);
+
+    consumeCommand(['--once' => true])
+        ->expectsOutput('Drained 5 webhook(s) from Redis Streams.')
+        ->assertSuccessful();
+
+    expect(array_column($drainer->calls, 'source'))
+        ->toBe(['stripe', 'github']);
+});
+
+test('clamps batch size and block duration to their minimum values', function () {
+    $drainer = new FakeWebhookStreamDrainer;
+
+    app()->instance(WebhookStreamDrainerContract::class, $drainer);
+
+    consumeCommand([
+        '--source' => ['stripe'],
+        '--batch' => 0,
+        '--block' => -100,
+        '--once' => true,
+    ])
+        ->expectsOutput('Drained 0 webhook(s) from Redis Streams.')
+        ->assertSuccessful();
+
+    expect($drainer->calls)->toBe([
+        [
+            'source' => 'stripe',
+            'batchSize' => 1,
+            'maxBatches' => 50,
+            'blockMs' => 0,
+        ],
+    ]);
+});
+
+test('registers signal handlers and shuts down gracefully in daemon mode', function (): void {
+    $drainer = new FakeWebhookStreamDrainer;
+    $signalRegistrar = new FakeSignalRegistrar;
+
+    $drainer->afterDrain = static function () use ($signalRegistrar): void {
+        $signalRegistrar->trigger(SIGTERM);
+    };
+
+    app()->instance(WebhookStreamDrainerContract::class, $drainer);
+    app()->instance(SignalRegistrarContract::class, $signalRegistrar);
+
+    expect(app(SignalRegistrarContract::class))
+        ->toBe($signalRegistrar);
+
+    artisan('webhook-shield:consume', [
+        '--source' => ['stripe'],
+        '--block' => 0,
+    ])
+    // @phpstan-ignore method.nonObject
+        ->expectsOutput('Listening for buffered webhooks on sources: stripe')
+        ->expectsOutput('Webhook stream consumer shut down gracefully.')
+        ->assertExitCode(Command::SUCCESS);
+
+    expect($signalRegistrar->signals)->toBe([SIGTERM, SIGINT])
+        ->and($signalRegistrar->callback)->not->toBeNull()
+        ->and($drainer->calls)->toHaveCount(1);
 });
