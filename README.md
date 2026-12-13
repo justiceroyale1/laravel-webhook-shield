@@ -264,6 +264,10 @@ composer check
 npm run build:package
 ```
 
+## Contributing
+
+Contributions are welcome! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for local setup instructions, testing guidelines, and pull request requirements.
+
 ## Changelog
 
 Please see [CHANGELOG](https://github.com/justiceroyale1/laravel-webhook-shield/blob/main/CHANGELOG.md) for more information on recent changes.
