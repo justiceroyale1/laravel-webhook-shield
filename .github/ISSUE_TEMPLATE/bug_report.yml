@@ -46,7 +46,7 @@ body:
     attributes:
       label: Environment Versions
       description: Specify your PHP, Laravel, and Package versions.
-      placeholder: "PHP 8.4, Laravel 12.x, Webhook Shield v1.x"
+      placeholder: "PHP 8.4, Laravel 12.x, Webhook Shield v0.1.x"
     validations:
       required: true
 

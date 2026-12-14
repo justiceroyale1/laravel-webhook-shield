@@ -6,7 +6,7 @@ Security updates are applied to the latest major release of **Laravel Webhook Sh
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 1.x     | :white_check_mark: |
+| 0.1.x     | :white_check_mark: |
 
 ## Reporting a Vulnerability
 
