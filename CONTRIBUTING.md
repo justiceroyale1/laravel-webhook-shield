@@ -79,6 +79,11 @@ Key expectations for all pull requests:
 3. **Update documentation:** If you add configuration options, Artisan flags, or provider integrations, update `README.md` or the relevant guide in `docs/`.
 4. **Keep PRs focused:** Submit one logical change per pull request with a clear explanation of the problem and solution.
 
+### AI-Assisted Contributions
+
+AI coding tools were used alongside spec-driven workflows (`.specs/` and `AGENTS.md`) during the development of this package, and their use is welcome for pull requests. Contributors using AI tools remain responsible for reviewing all generated code, adhering to the rules in `AGENTS.md` and `.specs/rules.md`, and ensuring `composer check` passes cleanly.
+
+
 ## Pull Request Workflow
 
 1. **Discuss major changes first:** Open an issue before starting work on new architectural features, buffer drivers, or breaking configuration changes.
