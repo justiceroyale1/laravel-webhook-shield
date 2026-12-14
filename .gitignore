@@ -7,4 +7,3 @@ coverage.xml
 *.log
 .env
 composer.lock
-package-lock.json
