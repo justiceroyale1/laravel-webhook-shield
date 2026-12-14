@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
-## - 2026-12-08
+## [v0.1.0](https://github.com/justiceroyale1/laravel-webhook-shield/releases/tag/v0.1.0) - 2026-12-08
 
 ### Added
 - **Webhook Ingestion Endpoint:** Fast `POST /webhook-shield/ingest/{source}` endpoint with cryptographic signature verification, optional `json_validate()` payload checking, and immediate `202 Accepted` acknowledgment.
