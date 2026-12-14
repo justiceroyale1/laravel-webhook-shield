@@ -7,6 +7,7 @@ namespace WebhookShield;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use Inertia\Inertia;
 use WebhookShield\Application\Actions\ReplayWebhookAction;
 use WebhookShield\Application\Contracts\BulkWebhookReplayContract;
 use WebhookShield\Application\Contracts\DashboardQueryContract;
@@ -65,19 +66,15 @@ class WebhookShieldServiceProvider extends ServiceProvider
             __DIR__.'/../config/webhook-shield.php' => config_path('webhook-shield.php'),
         ], 'webhook-shield-config');
 
-        $this->publishes([
-            __DIR__.'/../dist' => public_path('vendor/webhook-shield'),
-        ], 'webhook-shield-assets');
-
         $this->publishesMigrations([
             __DIR__.'/../database/migrations' => database_path('migrations'),
         ], 'webhook-shield-migrations');
 
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
-        $this->loadViewsFrom(__DIR__.'/../resources/views', 'webhook-shield');
-        $this->callAfterResolving('view', function ($view): void {
-            $view->addLocation(__DIR__.'/../resources/views');
-        });
+
+        if ($this->shouldEnableDashboard()) {
+            $this->bootDashboard();
+        }
 
         if ($this->app->runningInConsole()) {
             $this->commands([
@@ -90,12 +87,27 @@ class WebhookShieldServiceProvider extends ServiceProvider
 
             $this->registerSchedules();
         }
+    }
+
+    private function bootDashboard(): void
+    {
+        $this->publishes([
+            __DIR__.'/../dist' => public_path('vendor/webhook-shield'),
+        ], 'webhook-shield-assets');
+
+        $this->loadViewsFrom(__DIR__.'/../resources/views', 'webhook-shield');
 
         if (! Gate::has('viewWebhookShield')) {
             Gate::define('viewWebhookShield', function ($user = null) {
                 return app()->environment('local');
             });
         }
+    }
+
+    private function shouldEnableDashboard(): bool
+    {
+        return (bool) config('webhook-shield.dashboard.enabled', true)
+            && class_exists(Inertia::class);
     }
 
     private function registerSchedules(): void

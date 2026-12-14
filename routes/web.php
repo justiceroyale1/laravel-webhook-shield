@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
 use WebhookShield\Presentation\Http\Controllers\WebhookDashboardController;
 use WebhookShield\Presentation\Http\Controllers\WebhookIngestionController;
 use WebhookShield\Presentation\Http\Middleware\HandleWebhookShieldInertia;
@@ -10,7 +11,7 @@ use WebhookShield\Presentation\Http\Middleware\HandleWebhookShieldInertia;
 Route::post('/webhook-shield/ingest/{source}', WebhookIngestionController::class)
     ->name('webhook-shield.ingest');
 
-if ((bool) config('webhook-shield.dashboard.enabled', true)) {
+if ((bool) config('webhook-shield.dashboard.enabled', true) && class_exists(Inertia::class)) {
     $path = trim((string) config('webhook-shield.dashboard.path', 'webhook-shield'), '/');
 
     Route::prefix($path)
