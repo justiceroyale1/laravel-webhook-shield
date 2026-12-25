@@ -18,7 +18,7 @@ Self-hosted webhook ingestion, Redis Stream buffering, transactional outbox rela
   - **Database Driver:** Writes directly to a SQL transactional outbox without requiring Redis.
 - **Self-Healing Outbox Relay:** Automatically recovers and re-queues undispatched events (`webhook-shield:relay`) if a queue broker experiences a temporary outage during ingestion.
 - **Per-Source Processing Rate Limits:** Throttles downstream handler execution per provider (e.g., `10000/minute`) without ever rejecting or dropping valid incoming webhooks during traffic spikes.
-- **Resilient Retries & Concurrency Locks:** Exponential backoff with configurable jitter, concurrency locking to prevent duplicate execution, and bulk replay rate limiting.
+- **Bulk Replay Rate Limiting:** Caps how many stored events a bulk replay sends through per minute.
 - **Monitoring Dashboard:** Built-in Inertia.js web UI (at `/webhook-shield` by default) to inspect events, view delivery attempts, trigger single/bulk replays, and purge old events.
 
 ## Requirements
