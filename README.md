@@ -7,7 +7,7 @@
 [![Tests](https://github.com/justiceroyale1/laravel-webhook-shield/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/justiceroyale1/laravel-webhook-shield/actions/workflows/ci.yml)
 [![Coverage](https://codecov.io/gh/justiceroyale1/laravel-webhook-shield/branch/main/graph/badge.svg)](https://codecov.io/gh/justiceroyale1/laravel-webhook-shield)
 
-Self-hosted webhook ingestion, Redis Stream buffering, transactional outbox relay, retries, and delivery monitoring for Laravel.
+Self-hosted webhook ingestion, Redis Stream buffering, transactional outbox relay, rate-limits, and delivery monitoring for Laravel.
 
 ## Key Features
 
