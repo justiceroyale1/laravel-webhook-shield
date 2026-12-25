@@ -128,6 +128,7 @@ WEBHOOK_SHIELD_CONCURRENCY_RELEASE_SECONDS=5
 ```
 
 > **Tip:** Point `WEBHOOK_SHIELD_REDIS_CONNECTION` to a dedicated Redis connection in `config/database.php` so running `php artisan cache:clear` never flushes active idempotency locks or unprocessed webhook streams.
+> **Running without Redis:** Set `WEBHOOK_SHIELD_BUFFER_DRIVER`, `WEBHOOK_SHIELD_QUEUE_CONNECTION` and `CACHE_STORE` to `database`. If the cache still uses Redis, webhooks are stored but not processed.
 
 ## Usage
 
