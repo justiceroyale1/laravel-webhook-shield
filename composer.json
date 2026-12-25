@@ -1,6 +1,6 @@
 {
     "name": "justiceroyale1/laravel-webhook-shield",
-    "description": "Self-hosted webhook ingestion, buffering, retries and delivery monitoring for Laravel.",
+    "description": "Self-hosted webhook ingestion, buffering, replay and delivery monitoring for Laravel.",
     "type": "library",
     "license": "MIT",
     "require": {
