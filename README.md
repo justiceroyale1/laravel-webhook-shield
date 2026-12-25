@@ -130,6 +130,26 @@ WEBHOOK_SHIELD_CONCURRENCY_RELEASE_SECONDS=5
 > **Tip:** Point `WEBHOOK_SHIELD_REDIS_CONNECTION` to a dedicated Redis connection in `config/database.php` so running `php artisan cache:clear` never flushes active idempotency locks or unprocessed webhook streams.
 > **Running without Redis:** Set `WEBHOOK_SHIELD_BUFFER_DRIVER`, `WEBHOOK_SHIELD_QUEUE_CONNECTION` and `CACHE_STORE` to `database`. If the cache still uses Redis, webhooks are stored but not processed.
 
+### 4. Protecting Webhooks from Data Loss (Redis)
+
+With the Redis driver, a webhook is held in Redis until it is saved to your database. Redis keeps data in memory, so how much survives a crash depends on how often it saves to disk. For the strongest protection on a single server, use these settings in `redis.conf`:
+
+```conf
+appendonly yes
+appendfsync always
+maxmemory-policy noeviction
+```
+
+- `appendonly yes` records every write in a file, which Redis reads back when it restarts.
+- `appendfsync always` saves that file to disk before Redis replies, so a webhook is on disk before the provider is told it was received. The default, `everysec`, can lose about one second of webhooks if the server loses power.
+- `noeviction` stops Redis from deleting stored webhooks to free memory.
+
+Saving on every write makes each write slightly slower, depending on your disk. Use a separate Redis server for webhooks, not just another database number on the same server, so your cache and sessions are not slowed down. Then point `WEBHOOK_SHIELD_REDIS_CONNECTION` to it.
+
+> **Warning:** If your Redis server already holds data, run `redis-cli CONFIG SET appendonly yes` before you edit `redis.conf` and restart. Otherwise Redis can start with an empty file and lose the existing data.
+
+These settings do not protect against losing the disk itself. If you use a managed Redis service, check that it supports `appendfsync always`.
+
 ## Usage
 
 ### Ingestion Endpoints
