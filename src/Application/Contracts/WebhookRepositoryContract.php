@@ -23,5 +23,13 @@ interface WebhookRepositoryContract
 
     public function findBySourceAndIdempotencyKey(string $source, string $idempotencyKey): ?WebhookEvent;
 
+    /**
+     * Records that processing jobs for these events are on the queue, so the relay leaves them alone.
+     * Events that a worker has already started are not changed.
+     *
+     * @param  list<string>  $eventIds
+     */
+    public function markDispatched(array $eventIds): void;
+
     public function claimForProcessing(string $eventId): ?WebhookEvent;
 }

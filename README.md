@@ -17,6 +17,7 @@ Self-hosted webhook ingestion, Redis Stream buffering, transactional outbox rela
   - **Redis Driver:** Atomically deduplicates events via Lua scripts and appends payloads to provider-sharded Redis Streams (`webhook-shield:{source}:stream`) with `XREADGROUP` batch draining, `XAUTOCLAIM` crash recovery, and approximate `MAXLEN ~` memory caps.
   - **Database Driver:** Writes directly to a SQL transactional outbox without requiring Redis.
 - **Self-Healing Outbox Relay:** Automatically recovers and re-queues undispatched events (`webhook-shield:relay`) if a queue broker experiences a temporary outage during ingestion.
+- **One Worker per Webhook:** Locks each webhook while it is processed, so two workers can't run its handler at the same time. A crash can still make a handler run again, so handlers should be safe to repeat.
 - **Per-Source Processing Rate Limits:** Throttles downstream handler execution per provider (e.g., `10000/minute`) without ever rejecting or dropping valid incoming webhooks during traffic spikes.
 - **Bulk Replay Rate Limiting:** Caps how many stored events a bulk replay sends through per minute.
 - **Monitoring Dashboard:** Built-in Inertia.js web UI (at `/webhook-shield` by default) to inspect events, view delivery attempts, trigger single/bulk replays, and purge old events.
@@ -91,6 +92,8 @@ Webhook Shield supports two ingestion buffer backends (`redis` and `database`) a
 | `buffer.drain_batch_size` | `100` | Max stream entries read, bulk-inserted, and acknowledged per `XREADGROUP` cycle. |
 | `buffer.drain_max_batches` | `10` | Max batches a `DrainWebhookStreamJob` processes before yielding and self-chaining (up to `1,000` events per run). |
 | `relay.enabled` | `true` | Automatically registers a 1-minute `webhook-shield:relay` sweep to re-queue stuck SQL outbox events (`dispatched_at IS NULL`) older than `grace_seconds` (`15s`). |
+| `relay.requeue_after_seconds` | `300` | Seconds a queued event may wait for a worker before the relay queues it again, in case the queue lost its job. Minimum `60`. |
+| `processing_lock_seconds` | `null` | Seconds a webhook stays locked to one worker if that worker dies while processing it. `null` uses the queue connection's `retry_after`. |
 
 ### 3. Environment Variables
 
@@ -122,6 +125,7 @@ WEBHOOK_SHIELD_DRAIN_MAX_BATCHES=10
 # Reliability & Outbox Relay
 WEBHOOK_SHIELD_RELAY_ENABLED=true
 WEBHOOK_SHIELD_RELAY_GRACE_SECONDS=15
+WEBHOOK_SHIELD_RELAY_REQUEUE_AFTER_SECONDS=300
 WEBHOOK_SHIELD_BACKOFF_JITTER=0.2
 WEBHOOK_SHIELD_LOCK_TTL_SECONDS=10
 WEBHOOK_SHIELD_CONCURRENCY_RELEASE_SECONDS=5
@@ -149,6 +153,36 @@ Saving on every write makes each write slightly slower, depending on your disk. 
 > **Warning:** If your Redis server already holds data, run `redis-cli CONFIG SET appendonly yes` before you edit `redis.conf` and restart. Otherwise Redis can start with an empty file and lose the existing data.
 
 These settings do not protect against losing the disk itself. If you use a managed Redis service, check that it supports `appendfsync always`.
+
+#### Protect the queue as well
+
+`WEBHOOK_SHIELD_REDIS_CONNECTION` covers incoming webhooks and duplicate checks. The jobs that process them go to your Laravel queue, which is a separate setting and may be on a different Redis server. If that server loses its queue, the webhooks are still in your database, but they wait until the relay queues them again (`relay.requeue_after_seconds`, 5 minutes by default).
+
+To keep the jobs on the protected server too, add a queue connection in `config/queue.php`. Here, `webhooks` is the name of your protected Redis connection in `config/database.php`:
+
+```php
+'webhooks' => [
+    'driver' => 'redis',
+    'connection' => 'webhooks',
+    'queue' => 'default',
+    'retry_after' => 90,
+    'block_for' => null,
+    'after_commit' => false,
+],
+```
+
+Set both connections in `.env`:
+
+```env
+WEBHOOK_SHIELD_REDIS_CONNECTION=webhooks
+WEBHOOK_SHIELD_QUEUE_CONNECTION=webhooks
+```
+
+Then run a worker for it. If you set `WEBHOOK_SHIELD_QUEUE`, add `--queue=` with that name:
+
+```bash
+php artisan queue:work webhooks
+```
 
 ## Usage
 

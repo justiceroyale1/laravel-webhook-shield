@@ -77,6 +77,8 @@ final class IngestionControllerTestRepository implements WebhookRepositoryContra
         return null;
     }
 
+    public function markDispatched(array $eventIds): void {}
+
     public function claimForProcessing(string $eventId): ?WebhookEvent
     {
         return null;

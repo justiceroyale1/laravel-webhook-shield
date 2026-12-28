@@ -9,6 +9,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
@@ -47,6 +48,26 @@ final class ProcessWebhookJob implements ShouldQueue
         DeliveryAttemptRepositoryContract $attempts,
         ExceptionClassifier $classifier,
     ): void {
+        $lock = Cache::lock(CacheKey::Processing->forId($this->eventId), $this->lockSeconds());
+
+        if (! $lock->get()) {
+            $this->release(max(1, (int) config('webhook-shield.concurrency_release_seconds', 5)));
+
+            return;
+        }
+
+        try {
+            $this->process($events, $attempts, $classifier);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function process(
+        WebhookRepositoryContract $events,
+        DeliveryAttemptRepositoryContract $attempts,
+        ExceptionClassifier $classifier,
+    ): void {
         if (! $this->applyRateLimit($this->source)) {
             return;
         }
@@ -79,6 +100,24 @@ final class ProcessWebhookJob implements ShouldQueue
     public function tries(): int
     {
         return max(1, (int) config("webhook-shield.sources.{$this->source}.max_attempts", 5));
+    }
+
+    /**
+     * Seconds the processing lock survives if the worker dies before releasing it.
+     *
+     * By default this matches the queue connection's retry_after, the point at which
+     * the queue itself treats the job as lost and hands it to another worker.
+     */
+    public function lockSeconds(): int
+    {
+        $configured = config('webhook-shield.processing_lock_seconds');
+
+        if (! is_numeric($configured)) {
+            $connection = $this->job?->getConnectionName() ?? $this->connection ?? config('queue.default');
+            $configured = config("queue.connections.{$connection}.retry_after");
+        }
+
+        return is_numeric($configured) ? max(1, (int) $configured) : 90;
     }
 
     private function applyRateLimit(string $source): bool

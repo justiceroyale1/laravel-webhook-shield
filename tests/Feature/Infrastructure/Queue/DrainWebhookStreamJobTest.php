@@ -4,6 +4,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Str;
 use WebhookShield\Application\DTOs\WebhookEnvelope;
 use WebhookShield\Infrastructure\Buffer\RedisStreamDrainer;
 use WebhookShield\Infrastructure\Buffer\RedisStreamIngestBuffer;
@@ -74,6 +75,7 @@ test('drains buffered webhooks for a provider into the database and dispatches P
     ]);
 
     Queue::assertPushed(ProcessWebhookJob::class, 2);
+    expect(DB::table('webhook_shield_events')->whereNull('dispatched_at')->count())->toBe(0);
 
     // Because fewer than 1,000 messages were drained, no follow-up DrainWebhookStreamJob should be chained
     Queue::assertNotPushed(DrainWebhookStreamJob::class);
@@ -125,4 +127,44 @@ test('completes cleanly without dispatching jobs when the stream is empty', func
 
     expect(DB::table('webhook_shield_events')->count())->toBe(0);
     Queue::assertNothingPushed();
+});
+
+test('webhooks that arrive just after a drain share one follow-up drain', function () {
+    config()->set('webhook-shield.buffer.consumer', 'queue');
+    config()->set('webhook-shield.queue.name', 'webhooks');
+    $buffer = new RedisStreamIngestBuffer;
+
+    $push = function (string $id) use ($buffer): void {
+        $buffer->push(new WebhookEnvelope(
+            eventId: (string) Str::uuid7(),
+            source: 'stripe',
+            eventType: 'invoice.paid',
+            idempotencyKey: $id,
+            headers: [],
+            payload: '{"id":"'.$id.'"}',
+            receivedAt: now()->toIso8601String()
+        ));
+        // Run ->afterResponse() and terminating callbacks once, as Laravel's HTTP kernel does.
+        app()->terminate();
+        (new ReflectionProperty(app(), 'terminatingCallbacks'))->setValue(app(), []);
+    };
+
+    $push('evt_first');
+    Queue::assertPushed(DrainWebhookStreamJob::class, 1);
+
+    $job = new DrainWebhookStreamJob('stripe');
+    $job->handle(app(RedisStreamDrainer::class));
+
+    // Both arrive within a second of the first, after its drain has finished.
+    $push('evt_second');
+    $push('evt_third');
+    Queue::assertPushed(DrainWebhookStreamJob::class, 2);
+    Queue::assertPushedOn('webhooks', DrainWebhookStreamJob::class);
+
+    // The follow-up drains both, and lets a later webhook schedule another.
+    $job->handle(app(RedisStreamDrainer::class));
+    expect(DB::table('webhook_shield_events')->count())->toBe(3);
+
+    $push('evt_fourth');
+    Queue::assertPushed(DrainWebhookStreamJob::class, 3);
 });

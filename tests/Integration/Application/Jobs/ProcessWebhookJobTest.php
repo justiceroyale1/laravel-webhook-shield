@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use WebhookShield\Application\Actions\ReplayWebhookAction;
 use WebhookShield\Application\Contracts\DeliveryAttemptRepositoryContract;
+use WebhookShield\Application\Contracts\DurableWebhookDispatcherContract;
 use WebhookShield\Application\Contracts\WebhookHandlerContract;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
 use WebhookShield\Domain\Entities\WebhookEvent;
@@ -54,6 +55,24 @@ final class NonRetryableWebhookHandler implements WebhookHandlerContract
     public function handle(WebhookEvent $event): void
     {
         throw new NonRetryableWebhookException('Poison payload');
+    }
+}
+
+final class ReentrantWebhookHandler implements WebhookHandlerContract
+{
+    public static int $calls = 0;
+
+    public static ?ProcessWebhookJob $secondCopy = null;
+
+    public function handle(WebhookEvent $event): void
+    {
+        self::$calls++;
+
+        if (self::$calls === 1) {
+            // A second worker picks up another copy of the job while this one is still running.
+            self::$secondCopy = (new ProcessWebhookJob($event->id, $event->source))->withFakeQueueInteractions();
+            app()->call([self::$secondCopy, 'handle']);
+        }
     }
 }
 
@@ -245,6 +264,164 @@ test('relay command recovers stuck undispatched events past the grace period', f
         return $job->eventId === $freshEvent->id;
     });
 });
+
+test('relay queues a waiting event once, not on every run', function () {
+    Queue::fake();
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent('waiting-event');
+    $events->insertIfNotExists($event);
+    DB::table(config('webhook-shield.table_names.events'))
+        ->where('id', $event->id)
+        ->update(['created_at' => now()->subSeconds(60)]);
+
+    Artisan::call('webhook-shield:relay');
+    Artisan::call('webhook-shield:relay');
+
+    Queue::assertPushed(ProcessWebhookJob::class, 1);
+    expect($events->find($event->id)?->dispatchedAt)->not->toBeNull()
+        ->and($events->find($event->id)?->status)->toBe(EventStatus::Pending);
+});
+
+test('relay does not queue an event that is already marked as queued', function () {
+    Queue::fake();
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent('queued-event');
+    $events->insertIfNotExists($event);
+    $events->markDispatched([$event->id]);
+    DB::table(config('webhook-shield.table_names.events'))
+        ->where('id', $event->id)
+        ->update(['created_at' => now()->subSeconds(60)]);
+
+    Artisan::call('webhook-shield:relay');
+
+    Queue::assertNothingPushed();
+});
+
+test('relay queues an event again when its job has not started within the requeue period', function () {
+    Queue::fake();
+    config()->set('webhook-shield.relay.requeue_after_seconds', 300);
+
+    $events = app(WebhookRepositoryContract::class);
+    $lost = createProcessingEvent('lost-job');
+    $recent = createProcessingEvent('recent-job');
+    $delivered = createProcessingEvent('delivered-job');
+
+    foreach ([[$lost, 301, EventStatus::Pending], [$recent, 200, EventStatus::Pending], [$delivered, 301, EventStatus::Delivered]] as [$event, $age, $status]) {
+        $events->insertIfNotExists($event);
+        DB::table(config('webhook-shield.table_names.events'))
+            ->where('id', $event->id)
+            ->update([
+                'created_at' => now('UTC')->subSeconds($age),
+                'dispatched_at' => now('UTC')->subSeconds($age),
+                'status' => $status->value,
+            ]);
+    }
+
+    Artisan::call('webhook-shield:relay');
+
+    Queue::assertPushed(ProcessWebhookJob::class, 1);
+    Queue::assertPushed(ProcessWebhookJob::class, fn (ProcessWebhookJob $job): bool => $job->eventId === $lost->id);
+});
+
+test('relay visits every waiting event when there are more than one page of them', function () {
+    Queue::fake();
+
+    $events = app(WebhookRepositoryContract::class);
+    $waiting = array_map(fn (int $i): WebhookEvent => createProcessingEvent("page-{$i}"), range(1, 450));
+    foreach (array_chunk($waiting, 50) as $chunk) {
+        $events->insertManyIfNotExists($chunk);
+    }
+    DB::table(config('webhook-shield.table_names.events'))->update(['created_at' => now()->subSeconds(60)]);
+
+    Artisan::call('webhook-shield:relay');
+
+    Queue::assertPushed(ProcessWebhookJob::class, 450);
+});
+
+test('relay leaves an event unmarked when it cannot be queued', function () {
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent('queue-down');
+    $events->insertIfNotExists($event);
+
+    $dispatcher = Mockery::mock(DurableWebhookDispatcherContract::class);
+    $dispatcher->shouldReceive('dispatch')->once()->andThrow(new RuntimeException('Queue is down'));
+    app()->instance(DurableWebhookDispatcherContract::class, $dispatcher);
+
+    expect(fn () => Artisan::call('webhook-shield:relay', ['--grace' => 0]))->toThrow(RuntimeException::class)
+        ->and($events->find($event->id)?->dispatchedAt)->toBeNull();
+});
+
+test('a second copy of a job does not run the handler while the first copy is running', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', ReentrantWebhookHandler::class);
+    config()->set('webhook-shield.concurrency_release_seconds', 7);
+    ReentrantWebhookHandler::$calls = 0;
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent('two-copies');
+    $events->insertIfNotExists($event);
+
+    processEvent($event);
+
+    expect(ReentrantWebhookHandler::$calls)->toBe(1)
+        ->and($events->find($event->id)?->status)->toBe(EventStatus::Delivered)
+        ->and($events->find($event->id)?->attempts)->toBe(1)
+        ->and(app(DeliveryAttemptRepositoryContract::class)->forEvent($event->id))->toHaveCount(1);
+
+    ReentrantWebhookHandler::$secondCopy?->assertReleased(7);
+
+    // Once the first copy has finished, the second finds nothing left to do.
+    processEvent($event);
+    expect(ReentrantWebhookHandler::$calls)->toBe(1);
+});
+
+test('the processing lock is released after the handler fails', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', RetryableWebhookHandler::class);
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent('fails-then-unlocks');
+    $events->insertIfNotExists($event);
+
+    processEvent($event);
+
+    expect(Cache::lock(CacheKey::Processing->forId($event->id), 10)->get())->toBeTrue();
+});
+
+test('an event left in processing by a crashed worker runs again once its lock has expired', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.handler', SuccessfulWebhookHandler::class);
+    config()->set('webhook-shield.processing_lock_seconds', 30);
+
+    $events = app(WebhookRepositoryContract::class);
+    $event = createProcessingEvent('crashed-worker');
+    $events->insertIfNotExists($event);
+
+    // A worker claimed the event, then died without releasing its lock.
+    $events->claimForProcessing($event->id);
+    Cache::lock(CacheKey::Processing->forId($event->id), 30)->get();
+
+    processEvent($event);
+    expect($events->find($event->id)?->status)->toBe(EventStatus::Processing);
+
+    $this->travel(31)->seconds();
+    processEvent($event);
+
+    expect($events->find($event->id)?->status)->toBe(EventStatus::Delivered)
+        ->and($events->find($event->id)?->attempts)->toBe(2);
+});
+
+test('the processing lock lasts as long as the queue waits before retrying a job', function (mixed $configured, mixed $retryAfter, int $expected) {
+    config()->set('webhook-shield.processing_lock_seconds', $configured);
+    config()->set('queue.default', 'lock-test');
+    config()->set('queue.connections.lock-test', ['driver' => 'sync', 'retry_after' => $retryAfter]);
+
+    expect((new ProcessWebhookJob('event-1', WebhookSource::Stripe->value))->lockSeconds())->toBe($expected);
+})->with([
+    'from the queue connection' => [null, 120, 120],
+    'default when the connection has none' => [null, null, 90],
+    'explicit setting wins' => [600, 120, 600],
+    'numeric string from the environment' => ['45', 120, 45],
+]);
 
 test('maintenance relay consume prune and stats commands are registered', function () {
     Artisan::call('list');

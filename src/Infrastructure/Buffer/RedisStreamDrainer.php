@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace WebhookShield\Infrastructure\Buffer;
 
+use ErrorException;
 use Illuminate\Redis\Connections\PredisConnection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
+use RedisClusterException;
+use RedisException;
 use Throwable;
 use WebhookShield\Application\Contracts\WebhookRepositoryContract;
 use WebhookShield\Application\Contracts\WebhookStreamDrainerContract;
 use WebhookShield\Application\DTOs\WebhookEnvelope;
 use WebhookShield\Domain\Entities\WebhookEvent;
+use WebhookShield\Domain\Exceptions\StreamConnectionLostException;
 use WebhookShield\Infrastructure\Queue\ProcessWebhookJob;
 
 final readonly class RedisStreamDrainer implements WebhookStreamDrainerContract
@@ -50,6 +54,8 @@ final readonly class RedisStreamDrainer implements WebhookStreamDrainerContract
      * @param  int  $maxBatches  Max loop iterations per drain() call (prevents runaway jobs)
      * @param  int  $blockMs  Milliseconds to block waiting for messages (0 = non-blocking)
      * @return int Total number of stream messages drained
+     *
+     * @throws StreamConnectionLostException When Redis is unreachable or not ready yet
      */
     public function drain(
         string $source,
@@ -57,6 +63,50 @@ final readonly class RedisStreamDrainer implements WebhookStreamDrainerContract
         int $maxBatches = 10,
         int $blockMs = 0,
     ): int {
+        try {
+            return $this->drainStream($source, $batchSize, $maxBatches, $blockMs);
+        } catch (Throwable $exception) {
+            if (! $this->causedByLostConnection($exception)) {
+                throw $exception;
+            }
+
+            // Forget the broken connection so the next call opens a new one.
+            Redis::purge($this->connectionName);
+
+            throw new StreamConnectionLostException($exception->getMessage(), previous: $exception);
+        }
+    }
+
+    /**
+     * Tells an unreachable or restarting Redis apart from errors that waiting cannot fix.
+     */
+    private function causedByLostConnection(Throwable $exception): bool
+    {
+        $message = $exception->getMessage();
+
+        // Laravel turns PhpRedis warnings, such as an unresolved host name, into ErrorException.
+        if ($exception instanceof ErrorException) {
+            return preg_match('/^Redis(Cluster)?::.*(getaddrinfo|failed with errno)/', $message) === 1;
+        }
+
+        $isRedisFailure = $exception instanceof RedisException
+            || $exception instanceof RedisClusterException
+            || is_a($exception, 'Predis\PredisException');
+
+        if (! $isRedisFailure) {
+            return false;
+        }
+
+        // Replies from a running Redis start with an error code, such as "WRONGPASS ...".
+        if (preg_match('/^([A-Z]{3,}) /', $message, $reply) !== 1) {
+            return true;
+        }
+
+        return in_array($reply[1], ['LOADING', 'MASTERDOWN', 'READONLY', 'CLUSTERDOWN'], true);
+    }
+
+    private function drainStream(string $source, int $batchSize, int $maxBatches, int $blockMs): int
+    {
         $redis = Redis::connection($this->connectionName);
         $streamKey = RedisStreamIngestBuffer::streamKeyFor($source, $this->prefix);
         $consumer = gethostname().'-'.getmypid();
@@ -236,6 +286,11 @@ final readonly class RedisStreamDrainer implements WebhookStreamDrainerContract
             }
 
             Queue::connection($this->queueConnection)->bulk($jobs, '', $this->queueName);
+
+            $this->events->markDispatched(array_map(
+                static fn (WebhookEvent $event): string => $event->id,
+                $events,
+            ));
         }
 
         if ($streamIds !== []) {

@@ -74,6 +74,10 @@ return [
     // Lifetime of ingestion locks, in seconds.
     'lock_ttl_seconds' => env('WEBHOOK_SHIELD_LOCK_TTL_SECONDS', 10),
 
+    // Seconds a webhook stays locked to one worker if that worker dies while processing it.
+    // Null uses the queue connection's retry_after. Set it if your queue has none (such as SQS).
+    'processing_lock_seconds' => env('WEBHOOK_SHIELD_PROCESSING_LOCK_SECONDS'),
+
     // Seconds before a queue job retries after another processing attempt holds its lock.
     'concurrency_release_seconds' => env('WEBHOOK_SHIELD_CONCURRENCY_RELEASE_SECONDS', 5),
 
@@ -125,10 +129,16 @@ return [
     |                  duplicate dispatches for events currently in flight.
     |                  Defaults to 15 seconds.
     |
+    | - requeue_after_seconds: How long (in seconds) a queued event may wait for
+    |                          a worker before the relay queues it again, in case
+    |                          the queue lost its job. Minimum 60. Defaults to
+    |                          300 seconds.
+    |
     */
     'relay' => [
         'enabled' => env('WEBHOOK_SHIELD_RELAY_ENABLED', true),
         'grace_seconds' => env('WEBHOOK_SHIELD_RELAY_GRACE_SECONDS', 15),
+        'requeue_after_seconds' => env('WEBHOOK_SHIELD_RELAY_REQUEUE_AFTER_SECONDS', 300),
     ],
 
     /*

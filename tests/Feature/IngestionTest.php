@@ -70,6 +70,22 @@ test('it accepts a valid stripe webhook and persists its raw payload', function 
     Queue::assertPushed(ProcessWebhookJob::class, 1);
 });
 
+test('it stores and queues a webhook with a single insert before replying', function () {
+    config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
+    $payload = '{"id":"evt_single_insert","type":"invoice.paid"}';
+
+    DB::enableQueryLog();
+    $response = $this->call('POST', '/webhook-shield/ingest/'.WebhookSource::Stripe->value, [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_STRIPE_SIGNATURE' => stripeRequestPayload($payload)['headers'][WebhookHeader::StripeSignature->value],
+    ], $payload);
+
+    expect($response->getStatusCode())->toBe(202)
+        ->and(DB::getQueryLog())->toHaveCount(1)
+        ->and(DB::getQueryLog()[0]['query'])->toStartWith('insert');
+    Queue::assertPushed(ProcessWebhookJob::class, 1);
+});
+
 test('it rejects invalid and expired signatures', function () {
     config()->set('webhook-shield.sources.'.WebhookSource::Stripe->value.'.secret', 'whsec_test');
     $payload = '{"id":"evt_invalid","type":"invoice.paid"}';

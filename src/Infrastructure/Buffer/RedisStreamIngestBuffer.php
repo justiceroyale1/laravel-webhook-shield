@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace WebhookShield\Infrastructure\Buffer;
 
 use Illuminate\Redis\Connections\Connection;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Redis;
 use WebhookShield\Application\Contracts\IngestBufferContract;
 use WebhookShield\Application\DTOs\BufferIngestionResult;
@@ -17,6 +18,7 @@ final readonly class RedisStreamIngestBuffer implements IngestBufferContract
         -- KEYS[1]: idempotency key (e.g., webhook-shield:{stripe}:idem:evt_123)
         -- KEYS[2]: stream key (e.g., webhook-shield:{stripe}:stream)
         -- KEYS[3]: drain debounce lock key (e.g., webhook-shield:{stripe}:drain_lock)
+        -- KEYS[4]: follow-up drain key (e.g., webhook-shield:{stripe}:drain_follow_up)
         -- ARGV[1]: idempotency TTL in seconds (e.g., 86400)
         -- ARGV[2]: event UUID
         -- ARGV[3]: source
@@ -45,11 +47,18 @@ final readonly class RedisStreamIngestBuffer implements IngestBufferContract
         if ARGV[9] == '1' then
             if redis.call('SET', KEYS[3], '1', 'EX', 1, 'NX') then
                 shouldDispatch = 1
+            elseif redis.call('SET', KEYS[4], '1', 'EX', 10, 'NX') then
+                -- A drain started less than a second ago and may have missed this webhook.
+                shouldDispatch = 2
             end
         end
 
         return {1, ARGV[2], streamId, shouldDispatch}
     LUA;
+
+    private const DISPATCH_DRAIN = 1;
+
+    private const DISPATCH_FOLLOW_UP = 2;
 
     private string $connectionName;
 
@@ -101,11 +110,12 @@ final readonly class RedisStreamIngestBuffer implements IngestBufferContract
         $result = $this->connection()->eval(
             self::LUA_INGEST,
             // @phpstan-ignore argument.type
-            3,
+            4,
             // @phpstan-ignore argument.type
             $idemKey,
             $streamKey,
             $drainLockKey,
+            self::followUpKeyFor($envelope->source, $this->prefix),
             $ttlSeconds ?? $this->defaultTtl,
             $envelope->eventId,
             $envelope->source,
@@ -121,12 +131,14 @@ final readonly class RedisStreamIngestBuffer implements IngestBufferContract
             return BufferIngestionResult::duplicate((string) $result[1]);
         }
 
-        if ((int) $result[3] === 1) {
-            DrainWebhookStreamJob::dispatch($envelope->source)
+        match ((int) $result[3]) {
+            self::DISPATCH_DRAIN => DrainWebhookStreamJob::dispatch($envelope->source)
                 ->onConnection($this->queueConnection)
                 ->onQueue($this->queueName)
-                ->afterResponse();
-        }
+                ->afterResponse(),
+            self::DISPATCH_FOLLOW_UP => $this->scheduleFollowUpDrain($envelope->source),
+            default => null,
+        };
 
         return BufferIngestionResult::accepted(
             eventId: (string) $result[1],
@@ -154,6 +166,31 @@ final readonly class RedisStreamIngestBuffer implements IngestBufferContract
         $cleanSource = self::sanitizeHashTag($source);
 
         return "{$resolvedPrefix}:{{$cleanSource}}:drain_lock";
+    }
+
+    /**
+     * Generates the provider-sharded key that marks a follow-up drain as scheduled.
+     */
+    public static function followUpKeyFor(string $source, ?string $prefix = null): string
+    {
+        $resolvedPrefix = $prefix ?? (string) config('webhook-shield.buffer.prefix', 'webhook-shield');
+        $cleanSource = self::sanitizeHashTag($source);
+
+        return "{$resolvedPrefix}:{{$cleanSource}}:drain_follow_up";
+    }
+
+    /**
+     * Queues one more drain, a second from now, for webhooks that arrived during the debounce.
+     *
+     * Runs after the response, and is pushed directly because the job's unique lock may
+     * belong to the drain that is running now. The follow-up key already limits it to one.
+     */
+    private function scheduleFollowUpDrain(string $source): void
+    {
+        app()->terminating(fn () => rescue(
+            fn () => Queue::connection($this->queueConnection)
+                ->later(1, new DrainWebhookStreamJob($source), '', $this->queueName),
+        ));
     }
 
     private function connection(): Connection

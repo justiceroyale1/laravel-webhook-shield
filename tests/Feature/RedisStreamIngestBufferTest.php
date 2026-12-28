@@ -236,7 +236,7 @@ test('caps stream growth approximately according to max_stream_length', function
         ->and($length)->toBeGreaterThanOrEqual(100);
 });
 
-test('dispatches a single debounced DrainWebhookStreamJob during a burst in queue consumer mode', function () {
+test('dispatches one drain and one follow-up during a burst in queue consumer mode', function () {
     config()->set('webhook-shield.buffer.consumer', 'queue');
     $buffer = new RedisStreamIngestBuffer;
 
@@ -253,7 +253,8 @@ test('dispatches a single debounced DrainWebhookStreamJob during a burst in queu
     // Flush ->afterResponse() callbacks just as Laravel's HTTP kernel does
     app()->terminate();
 
-    Queue::assertPushed(DrainWebhookStreamJob::class, 1);
+    // One drain straight away, and one follow-up for the events that arrived after it started
+    Queue::assertPushed(DrainWebhookStreamJob::class, 2);
     Queue::assertPushed(DrainWebhookStreamJob::class, fn (DrainWebhookStreamJob $job) => $job->source === 'stripe');
 });
 

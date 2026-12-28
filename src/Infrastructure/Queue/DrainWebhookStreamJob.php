@@ -9,7 +9,9 @@ use Illuminate\Contracts\Queue\ShouldBeUniqueUntilProcessing;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Facades\Redis;
 use WebhookShield\Infrastructure\Buffer\RedisStreamDrainer;
+use WebhookShield\Infrastructure\Buffer\RedisStreamIngestBuffer;
 
 final class DrainWebhookStreamJob implements ShouldBeUniqueUntilProcessing, ShouldQueue
 {
@@ -33,6 +35,11 @@ final class DrainWebhookStreamJob implements ShouldBeUniqueUntilProcessing, Shou
         $batchSize = max(1, (int) config('webhook-shield.buffer.drain_batch_size', 100));
         $maxBatches = max(1, (int) config('webhook-shield.buffer.drain_max_batches', 10));
         $limit = $batchSize * $maxBatches;
+
+        // Clear the follow-up marker before reading. This run picks up everything already
+        // buffered, and a webhook that arrives from here on can schedule a new follow-up.
+        Redis::connection((string) config('webhook-shield.redis.connection', 'default'))
+            ->del(RedisStreamIngestBuffer::followUpKeyFor($this->source));
 
         $drainedCount = $drainer->drain($this->source, batchSize: $batchSize, maxBatches: $maxBatches);
 

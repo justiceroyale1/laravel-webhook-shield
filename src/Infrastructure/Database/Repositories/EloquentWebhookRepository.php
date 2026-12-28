@@ -130,6 +130,23 @@ final readonly class EloquentWebhookRepository implements WebhookRepositoryContr
         WebhookEventModel::query()->whereKey($id)->delete();
     }
 
+    /**
+     * @param  list<string>  $eventIds
+     */
+    public function markDispatched(array $eventIds): void
+    {
+        if ($eventIds === []) {
+            return;
+        }
+
+        $now = DatabaseTimestamp::nowString();
+
+        DB::table($this->table)
+            ->whereIn('id', $eventIds)
+            ->where('status', EventStatus::Pending->value)
+            ->update(['dispatched_at' => $now, 'updated_at' => $now]);
+    }
+
     public function claimForProcessing(string $eventId): ?WebhookEvent
     {
         $now = DatabaseTimestamp::nowString();

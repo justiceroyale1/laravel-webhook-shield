@@ -522,6 +522,21 @@ test('preserves an existing dispatched timestamp when claiming an event', functi
         ->toBe(DatabaseTimestamp::format($dispatchedAt));
 });
 
+test('marks only pending events as dispatched', function () {
+    $repository = app(EloquentWebhookRepository::class);
+
+    $pending = makeRepositoryTestEvent(status: EventStatus::Pending);
+    $failed = makeRepositoryTestEvent(status: EventStatus::Failed);
+    $repository->save($pending);
+    $repository->save($failed);
+
+    $repository->markDispatched([$pending->id, $failed->id]);
+    $repository->markDispatched([]);
+
+    expect($repository->find($pending->id)?->dispatchedAt)->not->toBeNull()
+        ->and($repository->find($failed->id)?->dispatchedAt)->toBeNull();
+});
+
 test('returns null when claiming an event that does not exist', function () {
     $repository = app(EloquentWebhookRepository::class);
 

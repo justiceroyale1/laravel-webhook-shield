@@ -7,6 +7,7 @@ namespace WebhookShield\Presentation\Console;
 use Illuminate\Console\Command;
 use Symfony\Component\Console\Attribute\AsCommand;
 use WebhookShield\Application\Actions\ConsumeWebhookStreamAction;
+use WebhookShield\Domain\Exceptions\StreamConnectionLostException;
 use WebhookShield\Presentation\Console\Contracts\SignalRegistrarContract;
 
 #[AsCommand(name: 'webhook-shield:consume')]
@@ -57,6 +58,9 @@ final class ConsumeWebhookStreamCommand extends Command
             blockMs: $blockMs,
             once: $runOnce,
             shouldQuit: fn (): bool => $this->shouldQuit,
+            onConnectionLost: function (StreamConnectionLostException $exception, int $delaySeconds): void {
+                $this->warn("Redis is unavailable ({$exception->getMessage()}). Trying again in {$delaySeconds}s.");
+            },
         );
 
         if ($runOnce) {

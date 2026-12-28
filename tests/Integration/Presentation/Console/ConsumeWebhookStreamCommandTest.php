@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\Redis;
 use Illuminate\Testing\PendingCommand;
 use WebhookShield\Application\Contracts\WebhookStreamDrainerContract;
 use WebhookShield\Application\DTOs\WebhookEnvelope;
+use WebhookShield\Domain\Exceptions\StreamConnectionLostException;
 use WebhookShield\Infrastructure\Buffer\RedisStreamIngestBuffer;
 use WebhookShield\Infrastructure\Queue\ProcessWebhookJob;
 use WebhookShield\Presentation\Console\Contracts\SignalRegistrarContract;
@@ -276,4 +277,27 @@ test('registers signal handlers and shuts down gracefully in daemon mode', funct
     expect($signalRegistrar->signals)->toBe([SIGTERM, SIGINT])
         ->and($signalRegistrar->callback)->not->toBeNull()
         ->and($drainer->calls)->toHaveCount(1);
+});
+
+test('keeps running and tells the operator when Redis is unavailable', function (): void {
+    $drainer = new FakeWebhookStreamDrainer;
+    $signalRegistrar = new FakeSignalRegistrar;
+
+    $drainer->afterDrain = static function (string $source, int $call) use ($signalRegistrar): void {
+        if ($call === 1) {
+            throw new StreamConnectionLostException('Connection refused');
+        }
+
+        $signalRegistrar->trigger(SIGTERM);
+    };
+
+    app()->instance(WebhookStreamDrainerContract::class, $drainer);
+    app()->instance(SignalRegistrarContract::class, $signalRegistrar);
+
+    consumeCommand(['--source' => ['stripe']])
+        ->expectsOutput('Redis is unavailable (Connection refused). Trying again in 1s.')
+        ->expectsOutput('Webhook stream consumer shut down gracefully.')
+        ->assertSuccessful();
+
+    expect($drainer->calls)->toHaveCount(2);
 });

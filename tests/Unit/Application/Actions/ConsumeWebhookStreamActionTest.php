@@ -1,7 +1,9 @@
 <?php
 
+use Illuminate\Support\Facades\Log;
 use WebhookShield\Application\Actions\ConsumeWebhookStreamAction;
 use WebhookShield\Application\Contracts\WebhookStreamDrainerContract;
+use WebhookShield\Domain\Exceptions\StreamConnectionLostException;
 use WebhookShield\Tests\Support\FakeWebhookStreamDrainer;
 
 test('once mode drains every source and returns the total number of webhooks', function () {
@@ -285,4 +287,77 @@ test('uses the default shouldQuit callback when no shouldQuit is provided', func
     );
 
     expect($drainer->calls)->toBe(2);
+});
+
+test('daemon mode waits longer after each lost connection, up to ten seconds, and starts over after recovery', function (): void {
+    $log = Log::spy();
+
+    $drainer = new FakeWebhookStreamDrainer;
+    $drainer->results = [1];
+
+    $shouldQuit = false;
+    $sleepCalls = [];
+    $reported = [];
+
+    // Calls 1 to 6 fail, call 7 succeeds, call 8 fails again.
+    $drainer->afterDrain = function (string $source, int $call) use (&$shouldQuit): void {
+        $shouldQuit = $call === 8;
+
+        if ($call !== 7) {
+            throw new StreamConnectionLostException('Connection refused');
+        }
+    };
+
+    $result = (new ConsumeWebhookStreamAction($drainer))->execute(
+        sources: ['stripe'],
+        shouldQuit: function () use (&$shouldQuit): bool {
+            return $shouldQuit;
+        },
+        sleep: function (int $microseconds) use (&$sleepCalls): void {
+            $sleepCalls[] = $microseconds;
+        },
+        onConnectionLost: function (StreamConnectionLostException $exception, int $delaySeconds) use (&$reported): void {
+            $reported[] = [$exception->getMessage(), $delaySeconds];
+        },
+    );
+
+    expect($result)->toBe(0)
+        ->and($drainer->calls)->toHaveCount(8)
+        ->and($sleepCalls)->toBe([
+            1_000_000, 2_000_000, 4_000_000, 8_000_000, 10_000_000, 10_000_000, 1_000_000,
+        ])
+        ->and($reported[0])->toBe(['Connection refused', 1])
+        ->and($reported)->toHaveCount(7);
+
+    // One warning per outage, not one per attempt.
+    $log->shouldHaveReceived('warning')->twice();
+    $log->shouldHaveReceived('info')->once();
+});
+
+test('daemon mode does not retry failures other than a lost connection', function (): void {
+    $drainer = new FakeWebhookStreamDrainer;
+    $drainer->afterDrain = static function (): void {
+        throw new RuntimeException('Table not found.');
+    };
+
+    expect(fn () => (new ConsumeWebhookStreamAction($drainer))->execute(
+        sources: ['stripe'],
+        sleep: static function (int $microseconds): void {},
+    ))->toThrow(RuntimeException::class, 'Table not found.');
+
+    expect($drainer->calls)->toHaveCount(1);
+});
+
+test('once mode reports a lost connection instead of waiting for it', function (): void {
+    $drainer = new FakeWebhookStreamDrainer;
+    $drainer->afterDrain = static function (): void {
+        throw new StreamConnectionLostException('Connection refused');
+    };
+
+    expect(fn () => (new ConsumeWebhookStreamAction($drainer))->execute(
+        sources: ['stripe'],
+        once: true,
+    ))->toThrow(StreamConnectionLostException::class, 'Connection refused');
+
+    expect($drainer->calls)->toHaveCount(1);
 });
