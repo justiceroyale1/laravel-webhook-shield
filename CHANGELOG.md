@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [v0.2.0](https://github.com/justiceroyale1/laravel-webhook-shield/releases/tag/v0.2.0) - 2026-12-28
+
+### Added
+- `processing_lock_seconds` (`WEBHOOK_SHIELD_PROCESSING_LOCK_SECONDS`): how long a webhook stays locked if its worker dies. Defaults to the queue connection's `retry_after`.
+- `relay.requeue_after_seconds` (`WEBHOOK_SHIELD_RELAY_REQUEUE_AFTER_SECONDS`): how long a queued webhook may wait for a worker before the relay queues it again. Defaults to 300 seconds.
+- `--requeue-after` option for `webhook-shield:relay`.
+- README instructions for keeping the queue on a protected Redis server.
+
+### Fixed
+- **Consumer Reconnect:** `webhook-shield:consume` no longer exits when Redis stops or restarts. It keeps trying to reconnect, waiting from 1 to 10 seconds between attempts, and continues draining once Redis is back.
+- **Duplicate Processing:** Two workers can no longer run the handler for the same webhook at the same time. Each webhook is locked while it is processed (`processing_lock_seconds`).
+- **Repeated Queueing:** `webhook-shield:relay` no longer queues another copy of a waiting webhook every minute. The relay and the Redis drain now record in `dispatched_at` that a webhook is queued, and the relay queues it again only if no worker starts it within `relay.requeue_after_seconds` (5 minutes by default).
+- **Slow Pickup:** With the `queue` consumer, a webhook that arrives within a second of the previous one no longer waits up to a minute for the scheduled sweep. One follow-up drain, queued a second later, now picks it up.
+
+### Changed
+- **Breaking for custom repositories:** `WebhookRepositoryContract` has a new `markDispatched()` method. Add it if you use your own implementation.
+- If Redis loses the queue, webhooks already marked as queued are recovered after about 5 to 6 minutes by default, instead of 1 to 2.
+
 ## [v0.1.0](https://github.com/justiceroyale1/laravel-webhook-shield/releases/tag/v0.1.0) - 2026-12-08
 
 ### Added
