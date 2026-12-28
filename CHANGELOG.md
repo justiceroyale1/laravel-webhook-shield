@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [v0.3.0](https://github.com/justiceroyale1/laravel-webhook-shield/releases/tag/v0.3.0) - 2026-12-28
+
 ### Added
 - `--max-time` option for `webhook-shield:consume`: how many seconds to run before stopping. Defaults to 0, which means no limit.
 
