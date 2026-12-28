@@ -17,6 +17,7 @@ final class ConsumeWebhookStreamCommand extends Command
                             {--source=* : Specific provider(s) to consume (defaults to all configured sources)}
                             {--batch=100 : Max messages to read per batch}
                             {--block=2000 : Milliseconds to block waiting for new messages in daemon mode}
+                            {--max-time=0 : Seconds to run before stopping in daemon mode (0 = no limit)}
                             {--once : Drain currently available messages and exit (ideal for scheduler fallback)}';
 
     protected $description = 'Flushes buffered webhooks from Redis Streams into the database and dispatches processing jobs';
@@ -37,7 +38,9 @@ final class ConsumeWebhookStreamCommand extends Command
 
         $batchSize = max(1, (int) $this->option('batch'));
         $blockMs = max(0, (int) $this->option('block'));
+        $maxTime = max(0, (int) $this->option('max-time'));
         $runOnce = (bool) $this->option('once');
+        $startedAt = hrtime(true);
 
         if (! $runOnce) {
             $signalRegistrar->register(
@@ -57,7 +60,8 @@ final class ConsumeWebhookStreamCommand extends Command
             batchSize: $batchSize,
             blockMs: $blockMs,
             once: $runOnce,
-            shouldQuit: fn (): bool => $this->shouldQuit,
+            shouldQuit: fn (): bool => $this->shouldQuit
+                || ($maxTime > 0 && hrtime(true) - $startedAt >= $maxTime * 1_000_000_000),
             onConnectionLost: function (StreamConnectionLostException $exception, int $delaySeconds): void {
                 $this->warn("Redis is unavailable ({$exception->getMessage()}). Trying again in {$delaySeconds}s.");
             },

@@ -84,8 +84,8 @@ Webhook Shield supports two ingestion buffer backends (`redis` and `database`) a
 | Option | Default | Description |
 | :--- | :--- | :--- |
 | `buffer.driver` | `redis` | `redis` deduplicates via Lua and buffers in Redis Streams. `database` writes directly to your SQL outbox. |
-| `buffer.consumer` | `queue` | `queue` dispatches debounced `DrainWebhookStreamJob` jobs to existing Laravel workers. `daemon` uses a dedicated `webhook-shield:consume` Supervisor worker. |
-| `buffer.schedule_fallback` | `true` | Automatically registers a 1-minute `webhook-shield:consume --once` sweep as a self-healing safety net when using `redis` + `queue`. |
+| `buffer.consumer` | `queue` | `queue` dispatches debounced `DrainWebhookStreamJob` jobs to existing Laravel workers. `daemon` drains continuously with a `webhook-shield:consume` process that Laravel's scheduler keeps running. |
+| `buffer.schedule_fallback` | `true` | Schedules `webhook-shield:consume` for you when using `redis`: a 1-minute `--once` sweep as a self-healing safety net with `queue`, or the continuous consumer with `daemon`. Set it to `false` to run the command yourself. |
 | `buffer.consumer_group` | `webhook-shield-consumers` | Shared Redis Stream consumer group for single-worker delivery and `XAUTOCLAIM` crash recovery. |
 | `buffer.idempotency_ttl` | `86400` | Seconds processed event IDs remain in Redis to reject duplicate provider retries (24 hours). |
 | `buffer.max_stream_length` | `100000` | Approximate `MAXLEN ~` cap per provider stream to prevent unbounded Redis memory growth. |
@@ -94,6 +94,21 @@ Webhook Shield supports two ingestion buffer backends (`redis` and `database`) a
 | `relay.enabled` | `true` | Automatically registers a 1-minute `webhook-shield:relay` sweep to re-queue stuck SQL outbox events (`dispatched_at IS NULL`) older than `grace_seconds` (`15s`). |
 | `relay.requeue_after_seconds` | `300` | Seconds a queued event may wait for a worker before the relay queues it again, in case the queue lost its job. Minimum `60`. |
 | `processing_lock_seconds` | `null` | Seconds a webhook stays locked to one worker if that worker dies while processing it. `null` uses the queue connection's `retry_after`. |
+
+#### Draining continuously (`daemon`)
+
+Set these values in `.env`:
+
+```env
+WEBHOOK_SHIELD_BUFFER_DRIVER=redis
+WEBHOOK_SHIELD_BUFFER_CONSUMER=daemon
+```
+
+Then make sure [Laravel's scheduler](https://laravel.com/docs/scheduling#running-the-scheduler) is running. You don't need to start `webhook-shield:consume` yourself. The scheduler starts a consumer every minute, and each one runs for 90 seconds, so the next is already running when it stops. Two consumers often run at once, and Redis gives each webhook to only one of them. If a consumer crashes, or your server restarts, the scheduler starts a new one within a minute.
+
+This mode needs PHP's PCNTL extension. You still need a queue worker, because the consumer saves webhooks to your database and queues them for your handlers. Consumers don't start while your app is in maintenance mode.
+
+If you already run `webhook-shield:consume` with Supervisor, set `WEBHOOK_SHIELD_BUFFER_SCHEDULE_FALLBACK=false` to keep only your own process.
 
 ### 3. Environment Variables
 
@@ -261,8 +276,11 @@ public function boot(): void
 Webhook Shield ships with five console commands for stream draining, outbox recovery, replaying, pruning, and stats:
 
 ```bash
-# Drain buffered Redis Stream entries continuously (for daemon mode via Supervisor)
+# Drain buffered Redis Stream entries continuously (started by the scheduler in daemon mode)
 php artisan webhook-shield:consume
+
+# The same, but stop after the given number of seconds
+php artisan webhook-shield:consume --max-time=90
 
 # Drain buffered Redis Stream entries once (used automatically by the 1-minute scheduler fallback)
 php artisan webhook-shield:consume --once

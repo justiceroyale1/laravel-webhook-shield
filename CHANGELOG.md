@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+- `--max-time` option for `webhook-shield:consume`: how many seconds to run before stopping. Defaults to 0, which means no limit.
+
+### Changed
+- **Scheduled Consumer:** With the `daemon` consumer, Laravel's scheduler now keeps `webhook-shield:consume` running, so Supervisor is no longer needed for it. If you already run the command yourself, set `WEBHOOK_SHIELD_BUFFER_SCHEDULE_FALLBACK=false` to keep only your own process.
+
 ## [v0.2.0](https://github.com/justiceroyale1/laravel-webhook-shield/releases/tag/v0.2.0) - 2026-12-28
 
 ### Added

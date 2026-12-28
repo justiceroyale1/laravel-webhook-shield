@@ -41,6 +41,12 @@ use WebhookShield\Presentation\Console\StatsCommand;
 
 class WebhookShieldServiceProvider extends ServiceProvider
 {
+    /**
+     * Longer than the minute between scheduled starts, so the next consumer is
+     * already running when this one stops, even if the scheduler starts it late.
+     */
+    private const int SCHEDULED_CONSUMER_SECONDS = 90;
+
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__.'/../config/webhook-shield.php', 'webhook-shield');
@@ -125,7 +131,16 @@ class WebhookShieldServiceProvider extends ServiceProvider
                     ->runInBackground();
             }
 
-            // 2. Database outbox relay for undispatched events (e.g., after a Redis outage)
+            // 2. Continuous Redis Stream consumer. Overlap is intended: the consumer group gives
+            // each webhook to one consumer, and a lock left by a crash would delay the next start.
+            if ($this->shouldScheduleContinuousConsumer()) {
+                $schedule->command(ConsumeWebhookStreamCommand::class, ['--max-time' => self::SCHEDULED_CONSUMER_SECONDS])
+                    ->name('webhook-shield:consumer')
+                    ->everyMinute()
+                    ->runInBackground();
+            }
+
+            // 3. Database outbox relay for undispatched events (e.g., after a Redis outage)
             if ((bool) config('webhook-shield.relay.enabled', true)) {
                 $grace = max(5, (int) config('webhook-shield.relay.grace_seconds', 15));
 
@@ -142,6 +157,13 @@ class WebhookShieldServiceProvider extends ServiceProvider
     {
         return config('webhook-shield.buffer.driver') === 'redis'
             && config('webhook-shield.buffer.consumer', 'queue') === 'queue'
+            && (bool) config('webhook-shield.buffer.schedule_fallback', true);
+    }
+
+    private function shouldScheduleContinuousConsumer(): bool
+    {
+        return config('webhook-shield.buffer.driver') === 'redis'
+            && config('webhook-shield.buffer.consumer') === 'daemon'
             && (bool) config('webhook-shield.buffer.schedule_fallback', true);
     }
 }

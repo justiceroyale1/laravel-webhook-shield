@@ -301,3 +301,24 @@ test('keeps running and tells the operator when Redis is unavailable', function 
 
     expect($drainer->calls)->toHaveCount(2);
 });
+
+test('stops by itself once the maximum run time has passed', function (): void {
+    $drainer = new FakeWebhookStreamDrainer;
+    $signalRegistrar = new FakeSignalRegistrar;
+
+    // Stops the command if it ignores --max-time, so this test fails instead of hanging.
+    $drainer->afterDrain = static function (string $source, int $call) use ($signalRegistrar): void {
+        if ($call === 20) {
+            $signalRegistrar->trigger(SIGTERM);
+        }
+    };
+
+    app()->instance(WebhookStreamDrainerContract::class, $drainer);
+    app()->instance(SignalRegistrarContract::class, $signalRegistrar);
+
+    consumeCommand(['--source' => ['stripe'], '--block' => 0, '--max-time' => 1])
+        ->expectsOutput('Webhook stream consumer shut down gracefully.')
+        ->assertSuccessful();
+
+    expect(count($drainer->calls))->toBeGreaterThan(1)->toBeLessThan(20);
+});

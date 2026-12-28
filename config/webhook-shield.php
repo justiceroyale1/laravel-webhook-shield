@@ -174,14 +174,17 @@ return [
     |             "daemon"). "queue" (default) requires zero extra processes—a
     |             debounced queue job is dispatched onto your existing Laravel
     |             queue workers whenever new events arrive. "daemon" disables
-    |             job dispatching so a dedicated long-running Supervisor worker
-    |             (`php artisan webhook-shield:consume`) can drain continuously.
+    |             job dispatching. Laravel's scheduler keeps a consumer
+    |             (`webhook-shield:consume`) running instead, which drains
+    |             continuously. It needs the PCNTL extension.
     |
-    | - schedule_fallback: When true (default) and using driver="redis" with
-    |                      consumer="queue", registers a 1-minute scheduled
-    |                      sweep (`webhook-shield:consume --once`) as a self-
-    |                      healing safety net in case a queue worker crashes
-    |                      mid-drain. Set to false if managing sweeps manually.
+    | - schedule_fallback: When true (default) and using driver="redis",
+    |                      schedules `webhook-shield:consume` for you. With
+    |                      consumer="queue", it is a 1-minute sweep (`--once`),
+    |                      a self-healing safety net in case a queue worker
+    |                      crashes mid-drain. With consumer="daemon", it is the
+    |                      continuous consumer. Set to false if you run the
+    |                      command yourself, for example with Supervisor.
     |
     | - prefix: The base namespace prepended to all Redis keys created by the
     |           buffer (e.g., `webhook-shield:{stripe}:stream`). Avoid adding
